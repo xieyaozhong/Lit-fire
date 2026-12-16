@@ -120,8 +120,7 @@
   style.textContent = `
     .flame-rarity-badge{display:inline-flex;width:fit-content;margin:4px 0 6px;padding:3px 9px;border:1px solid rgba(255,255,255,.18);border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.12em;color:rgba(255,255,255,.9);background:rgba(255,255,255,.06)}
     .flame-rarity-badge[hidden]{display:none!important}.flame-rarity-badge[data-rarity="rare"]{color:#8fe9ff}.flame-rarity-badge[data-rarity="epic"]{color:#d7adff}.flame-rarity-badge[data-rarity="special"]{color:#ffe89a}
-    .ignition-button[data-flame-type="blue-party"] #persistentFlameCanvas,.ignition-button[data-flame-type="blue-party"] .ignition-ring,.ignition-button[data-flame-type="blue-party"] .ignition-core{animation:rarity-blue-blink .92s steps(2,end) infinite!important}
-    .ignition-button[data-flame-type="pure-spark"] #persistentFlameCanvas{transform-origin:50% 68%;animation:rarity-pure-flame 3.4s ease-in-out infinite!important}
+    .ignition-button[data-flame-type="blue-party"] .ignition-ring,.ignition-button[data-flame-type="blue-party"] .ignition-core{animation:rarity-blue-blink .92s steps(2,end) infinite!important}
     .ignition-button[data-flame-type="pure-spark"] .ignition-ring{animation:rarity-pure-ring 3.4s ease-in-out infinite!important}
     @keyframes rarity-blue-blink{0%,42%{opacity:1;filter:brightness(1.45)}50%,92%{opacity:.16;filter:brightness(.55)}}
     @keyframes rarity-pure-flame{0%,100%{transform:scale(.98);filter:brightness(1.04)}50%{transform:scale(1.055);filter:brightness(1.48)}}

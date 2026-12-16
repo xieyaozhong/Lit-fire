@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'fire-passing-shell-v71';
+const CACHE_NAME = 'fire-passing-shell-v72';
 const DISABLED_LEGACY_SCRIPTS = new Set([
   '/stable-flame-engine.js',
   '/stable-flame-engine-v2.js',
@@ -32,22 +32,14 @@ const APP_SHELL = [
   '/ignition-touch-guard.js?v=1',
   '/flame-variant-system.js?v=6',
   '/flame-count-priority.js?v=5',
-  '/flame-rarity-engine-v3.js?v=5',
-  '/pure-spark-signature-effect.js?v=2',
-  '/thunder-strike-animation.js?v=2',
-  '/thunder-electron-sparks.js?v=3',
-  '/rainbow-spectrum-effect.js?v=1',
-  '/tide-breathing-wave-effect.js?v=1',
-  '/frost-mist-effect.js?v=1',
-  '/forest-variant-effects.js?v=1',
-  '/dawn-sunrise-animation.js?v=1',
+  '/flame-rarity-engine-v3.js?v=6',
   '/airdrop-transfer.js?v=2',
   '/flame-app-icon.js?v=7',
   '/flame-fusion-display.js?v=2',
   '/app.js?v=5',
   '/transfer-haptic-feedback.js?v=3',
-  '/themed-fire.js?v=1',
-  '/persistent-flame.js?v=3',
+  '/themed-fire.js?v=2',
+  '/persistent-flame.js?v=4',
   '/flame-variant-display-guard.js?v=1',
   '/pwa-install.js?v=3',
   '/icon.svg',

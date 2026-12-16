@@ -21,11 +21,6 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    #ignitionButton[data-flame-type="azure"] #persistentFlameCanvas {
-      transform-origin: 50% 72%;
-      animation: azure-flame-velocity .72s ease-in-out infinite !important;
-    }
-
     #ignitionButton[data-flame-type="azure"] .ignition-ring {
       animation-duration: 4.2s !important;
       filter: brightness(1.16) saturate(1.18);
@@ -189,6 +184,7 @@
         radius,
         baseY: cy + radius * 0.6,
         time,
+        variant: button.dataset.flameVariant || '',
         colors: { primary, secondary, light, dark }
       });
       ctx.restore();
