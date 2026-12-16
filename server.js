@@ -644,7 +644,7 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
-// 預先畫好「換圖示」選單中的 15 種火焰縮圖，第一次打開選單就不必等待。
+// 預先畫好 15 種基本火焰的圖示，常見的圖示第一次顯示就不必等待。
 const PICKER_PALETTES = [
   'fff0a8-ff9f43-ff4d2e-7e1f2b', 'e9ffff-69e7ff-168cff-3927a8', 'fff0ff-ff8bd8-9a5cff-43206f',
   'f2ffd5-9cff64-1fd69a-15665c', 'ffffff-ffe47d-ff9d42-e64535', 'ff5c5c-ffd65c-48e48d-6b71ff',

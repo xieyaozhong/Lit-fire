@@ -1,38 +1,18 @@
 'use strict';
 
-// 火焰 App 圖示：
-// 1. 「換圖示」按鈕：從 15 種火焰中挑一個當 App 圖示，或讓圖示跟著目前的火。
-// 2. 安裝圖示：選好的火焰會套用到 iPhone「加入主畫面」與 Android 安裝用的圖示。
+// 火焰 App 圖示：圖示永遠就是「目前的火焰」。
+// 1. 「換圖示」按鈕：預覽目前火焰的圖示，並說明如何套用到主畫面（也可下載圖示）。
+// 2. 顏色與畫面上看到的火完全一致：變體（例如「異界」會把顏色翻轉）與融合火的顏色都會算進去。
+// 3. 安裝圖示：套用到 iPhone「加入主畫面」與 Android 安裝用的圖示。
 //    （主畫面圖示在安裝後由系統固定，網頁無法直接替換；換圖示需要重新加入主畫面。）
-// 3. 分頁圖示：瀏覽器分頁上的小圖示是一簇會跳動的火。
-// 4. App 角標：在支援的裝置上，持有火焰時 App 圖示會出現角標（數字為你傳出去的次數）。
+// 4. 分頁圖示：瀏覽器分頁上的小圖示是一簇會跳動的火。
+// 5. App 角標：在支援的裝置上，持有火焰時 App 圖示會出現角標（數字為你傳出去的次數）。
 
 (() => {
   if (window.__flameAppIconLoaded) return;
   window.__flameAppIconLoaded = true;
 
   const DEFAULT_COLORS = ['#fff0a8', '#ff9f43', '#ff4d2e', '#7e1f2b'];
-  const FLAME_ICONS = [
-    ['ember', '恆星火', '常見', ['#fff0a8', '#ff9f43', '#ff4d2e', '#7e1f2b']],
-    ['azure', '疾風火', '常見', ['#e9ffff', '#69e7ff', '#168cff', '#3927a8']],
-    ['dream', '夢燼', '常見', ['#fff0ff', '#ff8bd8', '#9a5cff', '#43206f']],
-    ['forest', '森靈火', '常見', ['#f2ffd5', '#9cff64', '#1fd69a', '#15665c']],
-    ['spark', '星火', '常見', ['#ffffff', '#ffe47d', '#ff9d42', '#e64535']],
-    ['rainbow', '虹焰', '稀有', ['#ff5c5c', '#ffd65c', '#48e48d', '#6b71ff']],
-    ['frost', '霜晶火', '稀有', ['#f7ffff', '#b8f4ff', '#4fc3ff', '#5b7cff']],
-    ['thunder', '雷脈火', '稀有', ['#fff9b0', '#ffd60a', '#9d4edd', '#3a0ca3']],
-    ['tide', '潮汐火', '稀有', ['#d9fff8', '#4ee3c4', '#00a8cc', '#224d8f']],
-    ['heart', '心願火', '罕見', ['#fff2f8', '#ffadd2', '#ff5ca8', '#9b245f']],
-    ['echo', '回聲火', '罕見', ['#f7fbff', '#b9ddff', '#7f76ff', '#30236f']],
-    ['blue-party', '歸藍趴火', '罕見', ['#effcff', '#6ee7ff', '#147cff', '#2720a8']],
-    ['dawn', '破曉火', '罕見', ['#fffdf0', '#ffe08a', '#ff9f5a', '#d84a32']],
-    ['dark', '黯火', '特殊', ['#e9e4ff', '#7660b8', '#2a1d45', '#050308']],
-    ['pure-spark', '純正星火', '特殊', ['#ffffff', '#fff7c7', '#ffd95e', '#ff8b35']]
-  ];
-  const FLAME_BY_TYPE = new Map(FLAME_ICONS.map((entry) => [entry[0], entry]));
-
-  const CHOICE_KEY = 'firePassIconChoice';
-  const OWNED_KEY = 'firePassOwnedTypes';
   const PASS_COUNT_KEY = 'firePassSentCount';
   const COOKIE_NAME = 'fp_icon';
   const FRAME_MS = 125;
@@ -75,12 +55,17 @@
   const manifestLink = document.querySelector('link[rel="manifest"]');
   const originalFavicon = { href: faviconLink.getAttribute('href'), type: faviconLink.getAttribute('type') };
 
-  let flameColors = null;
-  let flameType = '';
-  let choice = storageGet(CHOICE_KEY, 'auto');
-  if (choice !== 'auto' && !FLAME_BY_TYPE.has(choice)) choice = 'auto';
-  let owned = new Set(String(storageGet(OWNED_KEY, '')).split(',').filter(Boolean));
+  let flameColors = null; // 伺服器上的火焰顏色
+  let shownColors = null; // 套用畫面濾鏡後、實際看到的顏色
   let appliedKey = '';
+  let recolorTimers = [];
+  // 舊版「固定選擇某種火焰」的設定不再使用。
+  try {
+    localStorage.removeItem('firePassIconChoice');
+    localStorage.removeItem('firePassOwnedTypes');
+  } catch {
+    // 無痕模式可能無法存取。
+  }
   let installTimer = 0;
   let frameTimer = 0;
 
@@ -99,16 +84,106 @@
     return `/flame-icon.png?c=${colorsKey(colors)}&s=${size}`;
   }
 
-  /** 實際要用在圖示上的顏色：手動選擇的火焰，或跟著目前的火（沒有火時用預設）。 */
+  // ---------- 讓圖示顏色和畫面上的火一致 ----------
+  // CSS 濾鏡（hue-rotate / saturate / brightness）的色彩矩陣，與瀏覽器的計算方式相同。
+  function hueRotateMatrix(degrees) {
+    const angle = (degrees * Math.PI) / 180;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return [
+      [0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928],
+      [0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.14, 0.072 - c * 0.072 - s * 0.283],
+      [0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072]
+    ];
+  }
+
+  function saturateMatrix(amount) {
+    return [
+      [0.213 + 0.787 * amount, 0.715 - 0.715 * amount, 0.072 - 0.072 * amount],
+      [0.213 - 0.213 * amount, 0.715 + 0.285 * amount, 0.072 - 0.072 * amount],
+      [0.213 - 0.213 * amount, 0.715 - 0.715 * amount, 0.072 + 0.928 * amount]
+    ];
+  }
+
+  function parseAngle(value) {
+    const number = Number.parseFloat(value);
+    if (!Number.isFinite(number)) return 0;
+    if (/turn/.test(value)) return number * 360;
+    if (/grad/.test(value)) return number * 0.9;
+    if (/rad/.test(value)) return (number * 180) / Math.PI;
+    return number;
+  }
+
+  function parseAmount(value) {
+    const number = Number.parseFloat(value);
+    if (!Number.isFinite(number)) return 1;
+    return /%/.test(value) ? number / 100 : number;
+  }
+
+  /** 讀取火焰畫布與外層元素目前套用的濾鏡（由內而外的順序）。 */
+  function readFilterChain() {
+    const button = document.getElementById('ignitionButton');
+    const flameCanvas = document.getElementById('persistentFlameCanvas');
+    const stage = document.getElementById('ignitionStage');
+    const chain = [];
+    let node = flameCanvas || button;
+    while (node && node !== document.body) {
+      const filter = getComputedStyle(node).filter;
+      if (filter && filter !== 'none') {
+        const pattern = /(hue-rotate|saturate|brightness)\(([^)]*)\)/g;
+        let match;
+        while ((match = pattern.exec(filter))) chain.push([match[1], match[2]]);
+      }
+      if (node === stage) break;
+      node = node.parentElement;
+    }
+    return chain;
+  }
+
+  function applyFilterChain(hex, chain) {
+    const n = Number.parseInt(hex.slice(1), 16);
+    let rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    // 瀏覽器在每一個濾鏡步驟後都會把顏色限制在 0–255，這裡照做才會一致。
+    const clampChannel = (channel) => Math.min(255, Math.max(0, channel));
+    chain.forEach(([name, value]) => {
+      if (name === 'brightness') {
+        // 動畫中的亮度會跳動，只取溫和的範圍。
+        const amount = Math.min(1.3, Math.max(0.85, parseAmount(value)));
+        rgb = rgb.map((channel) => clampChannel(channel * amount));
+        return;
+      }
+      const matrix = name === 'hue-rotate' ? hueRotateMatrix(parseAngle(value)) : saturateMatrix(parseAmount(value));
+      rgb = matrix.map((row) => clampChannel(row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]));
+    });
+    return `#${rgb.map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('')}`;
+  }
+
+  function recolor() {
+    if (!flameColors) {
+      shownColors = null;
+    } else {
+      const chain = readFilterChain();
+      shownColors = chain.length ? flameColors.map((color) => applyFilterChain(color, chain)) : flameColors.slice();
+    }
+    applyInstallIcons();
+    animateFavicon();
+    if (dialog.open) refreshDialog();
+  }
+
+  /** 變體特效是在火焰出現後才套上，所以稍等一下再讀取，並再確認一次。 */
+  function scheduleRecolor() {
+    recolorTimers.forEach((timer) => clearTimeout(timer));
+    recolorTimers = [450, 1500].map((delay) => window.setTimeout(recolor, delay));
+  }
+
+  /** 實際要用在圖示上的顏色：目前的火（沒有火時用預設）。 */
   function effectiveColors() {
-    if (choice !== 'auto') return FLAME_BY_TYPE.get(choice)[3];
-    return flameColors || DEFAULT_COLORS;
+    return shownColors || DEFAULT_COLORS;
   }
 
   function effectiveName() {
-    if (choice !== 'auto') return FLAME_BY_TYPE.get(choice)[1];
-    if (flameColors) return FLAME_BY_TYPE.get(flameType)?.[1] || '目前的火';
-    return '傳火計畫預設';
+    if (!flameColors) return '還沒有火焰';
+    return document.getElementById('flameName')?.textContent?.trim() || '目前的火';
   }
 
   // ---------- 安裝圖示（iPhone apple-touch-icon、Android manifest） ----------
@@ -174,8 +249,7 @@
 
   function animateFavicon() {
     clearTimeout(frameTimer);
-    const showFlame = choice !== 'auto' || flameColors;
-    if (!showFlame) {
+    if (!shownColors) {
       setFavicon(originalFavicon.href || '/icon.svg', originalFavicon.type);
       return;
     }
@@ -223,20 +297,6 @@
     .icon-preview img { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 12px 34px rgba(0,0,0,.45), 0 0 26px rgba(255,170,90,.18); }
     .icon-preview strong { display: block; font-size: 1.05rem; }
     .icon-preview small { color: var(--muted, rgba(255,255,255,.6)); line-height: 1.5; }
-    .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; margin-bottom: 16px; }
-    .icon-option {
-      position: relative; display: grid; justify-items: center; gap: 5px;
-      padding: 9px 4px 8px; border: 1px solid rgba(255,255,255,.1); border-radius: 16px;
-      background: rgba(255,255,255,.04); color: inherit; font: inherit; cursor: pointer; touch-action: manipulation;
-    }
-    .icon-option img { width: 56px; height: 56px; border-radius: 14px; background: #120d1f; }
-    .icon-option span { font-size: .74rem; font-weight: 800; line-height: 1.2; }
-    .icon-option small { font-size: .64rem; color: var(--muted, rgba(255,255,255,.58)); }
-    .icon-option.owned small { color: #ffd28a; }
-    .icon-option[aria-pressed="true"] { border-color: #ffb45e; background: rgba(255,170,80,.13); box-shadow: 0 0 0 2px rgba(255,170,80,.35); }
-    .icon-option[aria-pressed="true"]::after {
-      content: '✓'; position: absolute; top: 5px; right: 7px; font-size: .8rem; font-weight: 900; color: #ffcf7a;
-    }
     .icon-apply { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: rgba(255,179,98,.08); }
     .icon-apply p { margin: 0; font-size: .84rem; line-height: 1.6; color: #eee4f5; }
     .icon-apply .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -252,6 +312,7 @@
   pickerButton.className = 'icon-picker-button';
   pickerButton.setAttribute('aria-label', '更換 App 圖示');
   pickerButton.innerHTML = '<img alt="" /><span>換圖示</span>';
+  pickerButton.title = 'App 圖示會跟著目前的火焰';
   if (topbar && helpButton) {
     const actions = document.createElement('div');
     actions.className = 'topbar-actions';
@@ -273,7 +334,6 @@
         <small id="iconPreviewNote"></small>
       </div>
     </div>
-    <div class="icon-grid" id="iconGrid" role="group" aria-label="選擇圖示"></div>
     <div class="icon-apply">
       <p id="iconApplyText"></p>
       <div class="button-row">
@@ -284,7 +344,6 @@
   `;
   document.body.appendChild(dialog);
 
-  const grid = dialog.querySelector('#iconGrid');
   const previewImage = dialog.querySelector('#iconPreviewImage');
   const previewName = dialog.querySelector('#iconPreviewName');
   const previewNote = dialog.querySelector('#iconPreviewNote');
@@ -296,28 +355,6 @@
     const img = pickerButton.querySelector('img');
     const url = iconUrl(effectiveColors(), 96);
     if (img.getAttribute('src') !== url) img.src = url;
-  }
-
-  function optionTile(value, name, label, colors, isOwned) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `icon-option${isOwned ? ' owned' : ''}`;
-    button.dataset.choice = value;
-    button.setAttribute('aria-pressed', String(choice === value));
-    button.innerHTML = `<img alt="" loading="lazy" src="${iconUrl(colors, 144)}" /><span></span><small></small>`;
-    button.querySelector('span').textContent = name;
-    button.querySelector('small').textContent = label;
-    button.addEventListener('click', () => select(value));
-    return button;
-  }
-
-  function renderGrid() {
-    grid.innerHTML = '';
-    grid.appendChild(optionTile('auto', '跟著我的火', flameColors ? '目前的火' : '沒有火時用預設', flameColors || DEFAULT_COLORS, false));
-    FLAME_ICONS.forEach(([type, name, rarity, colors]) => {
-      const isOwned = owned.has(type);
-      grid.appendChild(optionTile(type, name, isOwned ? `${rarity}・擁有過` : rarity, colors, isOwned));
-    });
   }
 
   function applyInstructions() {
@@ -339,28 +376,20 @@
     const colors = effectiveColors();
     previewImage.src = iconUrl(colors, 256);
     previewName.textContent = effectiveName();
-    previewNote.textContent = choice === 'auto'
-      ? '圖示會跟著你目前擁有的火焰改變。'
-      : '已固定使用這個火焰當圖示。';
-    grid.querySelectorAll('.icon-option').forEach((tile) => {
-      tile.setAttribute('aria-pressed', String(tile.dataset.choice === choice));
-    });
-    applyText.textContent = applyInstructions();
-    installButton.hidden = isStandalone || !window.firePassInstall?.available();
+    if (!flameColors) {
+      previewNote.textContent = '先在中央點火區點出火焰，圖示就會變成你的火。';
+      applyText.textContent = '目前使用預設圖示。點出火焰後再回來這裡套用。';
+      installButton.hidden = true;
+    } else {
+      previewNote.textContent = '圖示和你目前的火焰一模一樣，換火時也會跟著改變。';
+      applyText.textContent = applyInstructions();
+      installButton.hidden = isStandalone || !window.firePassInstall?.available();
+    }
     downloadLink.href = iconUrl(colors, 512);
   }
 
-  function select(value) {
-    choice = value === 'auto' || FLAME_BY_TYPE.has(value) ? value : 'auto';
-    storageSet(CHOICE_KEY, choice);
-    applyInstallIcons();
-    animateFavicon();
-    refreshDialog();
-    navigator.vibrate?.(14);
-  }
-
   pickerButton.addEventListener('click', () => {
-    renderGrid();
+    recolor();
     refreshDialog();
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
@@ -380,27 +409,21 @@
   // ---------- 與遊戲同步 ----------
   function applyFlame(flame) {
     const next = normalizeColors(flame?.colors);
-    const type = String(flame?.baseType || flame?.type || '');
-    if (next && type && FLAME_BY_TYPE.has(type) && !owned.has(type)) {
-      owned.add(type);
-      storageSet(OWNED_KEY, [...owned].join(','));
-    }
     const changed = colorsKey(next || []) !== colorsKey(flameColors || []);
     flameColors = next;
-    flameType = next ? type : '';
     if (changed) {
-      if (choice === 'auto') {
-        applyInstallIcons();
-        animateFavicon();
-      } else if (!frameTimer) {
-        animateFavicon();
-      }
-      if (dialog.open) {
-        renderGrid();
-        refreshDialog();
-      }
+      if (!next) recolor();
+      else scheduleRecolor();
     }
     updateBadge();
+  }
+
+  // 變體或特效改變畫面上的火時，重新計算顏色。
+  const ignitionButton = document.getElementById('ignitionButton');
+  if (ignitionButton) {
+    new MutationObserver(() => {
+      if (flameColors) scheduleRecolor();
+    }).observe(ignitionButton, { attributes: true, attributeFilter: ['data-flame-variant', 'data-flame-variant-style', 'data-flame-type'] });
   }
 
   window.addEventListener('firepass:flame', (event) => applyFlame(event.detail?.flame));
@@ -411,7 +434,6 @@
     updateBadge();
   });
 
-  applyInstallIcons();
+  recolor();
   updatePickerButton();
-  animateFavicon();
 })();
