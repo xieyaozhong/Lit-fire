@@ -515,6 +515,10 @@ async function handleApi(req, res, pathname, url) {
       return handleBump(req, res, room, device, body);
     }
 
+    if (req.method === 'GET' && pathname === '/api/version') {
+      return json(res, 200, { ok: true, version: CLIENT_VERSION });
+    }
+
     if (req.method === 'GET' && pathname === '/api/health') {
       return json(res, 200, { ok: true, rooms: rooms.size, time: new Date().toISOString() });
     }
@@ -566,6 +570,27 @@ function serveStatic(res, pathname) {
     });
   });
 }
+
+// 前端版本：所有 public 檔案內容的雜湊。部署了新的前端，版本就會改變，手機會自動更新。
+const CLIENT_VERSION = (() => {
+  const hash = crypto.createHash('sha1');
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else {
+        hash.update(entry.name);
+        hash.update(fs.readFileSync(full));
+      }
+    }
+  };
+  try {
+    walk(PUBLIC_DIR);
+  } catch {
+    hash.update(String(Date.now()));
+  }
+  return hash.digest('hex').slice(0, 12);
+})();
 
 const BASE_MANIFEST = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'manifest.webmanifest'), 'utf8'));
 

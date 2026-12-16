@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'fire-passing-shell-v68';
+const CACHE_NAME = 'fire-passing-shell-v69';
 const DISABLED_LEGACY_SCRIPTS = new Set([
   '/stable-flame-engine.js',
   '/stable-flame-engine-v2.js',
@@ -45,7 +45,7 @@ const APP_SHELL = [
   '/airdrop-transfer.js?v=2',
   '/flame-app-icon.js?v=7',
   '/flame-fusion-display.js?v=2',
-  '/app.js?v=4',
+  '/app.js?v=5',
   '/transfer-haptic-feedback.js?v=3',
   '/persistent-flame.js?v=2',
   '/flame-variant-display-guard.js?v=1',

@@ -1209,6 +1209,96 @@ function bindEvents() {
   }).observe(elements.ignitionButton, { attributes: true, attributeFilter: ['class'] });
 }
 
+// ---------- 自動更新：部署新版本後，手機回到 App 時自動換成最新版 ----------
+const UPDATE_CHECK_MS = 3 * 60 * 1000;
+const update = { loadedVersion: '', lastCheckAt: 0, lastInteractionAt: 0, applying: false };
+
+async function fetchClientVersion() {
+  try {
+    const data = await api('/api/version', { timeout: 8000 });
+    return String(data.version || '');
+  } catch {
+    return '';
+  }
+}
+
+async function checkForUpdate(force = false) {
+  if (update.applying || document.hidden) return;
+  if (!force && Date.now() - update.lastCheckAt < 15000) return;
+  update.lastCheckAt = Date.now();
+  const version = await fetchClientVersion();
+  if (!version) return;
+  if (!update.loadedVersion) {
+    update.loadedVersion = version;
+    return;
+  }
+  if (version !== update.loadedVersion) applyUpdate();
+}
+
+/** 不在點火、碰撞配對或對話框開著的時候才更新，避免打斷正在做的事。 */
+function updateIsSafe() {
+  if (Date.now() - update.lastInteractionAt < 4000) return false;
+  if (elements.transferStatus.classList.contains('searching')) return false;
+  if (document.querySelector('dialog[open]')) return false;
+  return !document.hidden;
+}
+
+async function applyUpdate() {
+  if (update.applying) return;
+  if (!updateIsSafe()) {
+    setTimeout(applyUpdate, 3000);
+    return;
+  }
+  update.applying = true;
+  try {
+    if (state.flame) sessionStorage.setItem('firePassCarryFlame', JSON.stringify(state.flame));
+    sessionStorage.setItem('firePassUpdated', '1');
+  } catch {
+    // 無法暫存時仍然更新。
+  }
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+  } catch {
+    // 沒有快取可清也沒關係。
+  }
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    await registration?.update();
+  } catch {
+    // 更新 service worker 失敗不影響重新整理。
+  }
+  window.location.reload();
+}
+
+function initAutoUpdate() {
+  const markInteraction = () => { update.lastInteractionAt = Date.now(); };
+  document.addEventListener('pointerdown', markInteraction, { capture: true, passive: true });
+  document.addEventListener('keydown', markInteraction, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkForUpdate();
+  });
+  window.addEventListener('online', () => checkForUpdate(true));
+  setInterval(() => checkForUpdate(true), UPDATE_CHECK_MS);
+  checkForUpdate(true);
+
+  let updated = false;
+  try {
+    updated = sessionStorage.getItem('firePassUpdated') === '1';
+    sessionStorage.removeItem('firePassUpdated');
+  } catch {
+    updated = false;
+  }
+  if (updated) {
+    // 等自動重新連線的提示過去後再顯示，並停留久一點。
+    setTimeout(() => {
+      showToast('已自動更新到最新版本 ✓');
+      clearTimeout(state.toastTimer);
+      state.toastTimer = setTimeout(() => elements.toast.classList.remove('show'), 4500);
+    }, 2600);
+  }
+}
+
 /** 一次點擊完成：連線＋要求動作感測權限（iPhone 必須在點擊當下要求）。 */
 function startFromTap(kind) {
   const permission = requestMotionAccess();
@@ -1225,6 +1315,7 @@ function initialize() {
   if (privateRoom) elements.roomInput.value = privateRoom;
 
   bindEvents();
+  initAutoUpdate();
   initAmbient();
   initFlameRenderer();
   setRole('receive', { quiet: true });
