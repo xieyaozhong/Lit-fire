@@ -76,6 +76,26 @@
     'pure-spark': [
       { id: 'pure-spark-sacred', label: '聖輝', chance: .15, style: 'a', glow: '255,244,187', hue: -2, speed: 2.25, ringSpeed: 2.43, flashSpeed: 1.76, scale: 1.065, brightness: 1.3, saturate: 1.08 },
       { id: 'pure-spark-nova', label: '星核', chance: .07, style: 'b', glow: '255,216,118', hue: 8, speed: 1.85, ringSpeed: 2, flashSpeed: 1.33, scale: 1.085, brightness: 1.38, saturate: 1.18 }
+    ],
+    moon: [
+      { id: 'moon-full', label: '滿月', chance: .2, style: 'a', glow: '236,242,255', hue: -6, speed: 3.6, ringSpeed: 3.9, flashSpeed: 2.8, scale: 1.03, brightness: 1.18, saturate: 1.04 },
+      { id: 'moon-new', label: '新月', chance: .1, style: 'b', glow: '150,165,255', hue: 10, speed: 3.9, ringSpeed: 4.2, flashSpeed: 3.1, scale: 1.02, brightness: 1.08, saturate: 1.12 }
+    ],
+    phoenix: [
+      { id: 'phoenix-rebirth', label: '涅槃', chance: .2, style: 'a', glow: '255,196,92', hue: -6, speed: 2.3, ringSpeed: 2.5, flashSpeed: 1.8, scale: 1.045, brightness: 1.2, saturate: 1.12 },
+      { id: 'phoenix-crimson', label: '赤羽', chance: .1, style: 'b', glow: '255,96,120', hue: 9, speed: 2.0, ringSpeed: 2.2, flashSpeed: 1.6, scale: 1.05, brightness: 1.16, saturate: 1.2 }
+    ],
+    sakura: [
+      { id: 'sakura-night', label: '夜櫻', chance: .18, style: 'a', glow: '255,170,210', hue: 8, speed: 3.4, ringSpeed: 3.7, flashSpeed: 2.6, scale: 1.03, brightness: 1.12, saturate: 1.1 },
+      { id: 'sakura-haze', label: '春霞', chance: .09, style: 'b', glow: '255,226,240', hue: -6, speed: 3.0, ringSpeed: 3.25, flashSpeed: 2.3, scale: 1.035, brightness: 1.2, saturate: 1.04 }
+    ],
+    galaxy: [
+      { id: 'galaxy-milkyway', label: '銀河', chance: .18, style: 'a', glow: '190,180,255', hue: -8, speed: 3.3, ringSpeed: 3.55, flashSpeed: 2.5, scale: 1.035, brightness: 1.16, saturate: 1.1 },
+      { id: 'galaxy-comet', label: '彗尾', chance: .09, style: 'b', glow: '140,200,255', hue: 12, speed: 2.6, ringSpeed: 2.8, flashSpeed: 1.9, scale: 1.045, brightness: 1.2, saturate: 1.14 }
+    ],
+    aurora: [
+      { id: 'aurora-north', label: '北境', chance: .15, style: 'a', glow: '120,255,200', hue: -10, speed: 3.6, ringSpeed: 3.9, flashSpeed: 2.7, scale: 1.03, brightness: 1.16, saturate: 1.08 },
+      { id: 'aurora-phantom', label: '幻光', chance: .07, style: 'b', glow: '170,120,255', hue: 14, speed: 3.0, ringSpeed: 3.25, flashSpeed: 2.2, scale: 1.04, brightness: 1.2, saturate: 1.16 }
     ]
   };
 

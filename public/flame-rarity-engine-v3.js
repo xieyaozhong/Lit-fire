@@ -41,7 +41,12 @@
     'blue-party': ['歸藍趴火', 'epic', ['#effcff', '#6ee7ff', '#147cff', '#2720a8'], '♬', '它一明一滅地召集失散的節拍，讓快樂不再只屬於一個人。象徵重新歸隊、共享歡樂，以及與夥伴再次連結。'],
     dawn: ['破曉火', 'epic', ['#fffdf0', '#ffe08a', '#ff9f5a', '#d84a32'], '☼', '一點微光、兩縷晨色、三道霞光，最後以四束日光完整升起。象徵重啟、希望，以及相信黎明終會抵達。'],
     dark: ['黯火', 'special', ['#e9e4ff', '#7660b8', '#2a1d45', '#050308'], '◈', '它不逃避陰影，而是在最深的黑暗中守住一點不肯消失的核心。象徵直面自己、沉靜蓄力，以及從低谷重新站起。'],
-    'pure-spark': ['純正星火', 'special', ['#ffffff', '#fff7c7', '#ffd95e', '#ff8b35'], '✧', '四段近乎無誤的節奏彼此咬合，凝成不受雜質干擾的金白星芒。象徵純粹的初心、堅定的信念，以及把最真實的光傳向遠方。']
+    'pure-spark': ['純正星火', 'special', ['#ffffff', '#fff7c7', '#ffd95e', '#ff8b35'], '✧', '四段近乎無誤的節奏彼此咬合，凝成不受雜質干擾的金白星芒。象徵純粹的初心、堅定的信念，以及把最真實的光傳向遠方。'],
+    moon: ['月輪火', 'rare', ['#fbfdff', '#dfe8ff', '#9fb4ff', '#2d3170'], '◐', '它像月亮一樣有盈有缺，卻從不因缺角而停止發光。象徵接納不完美、循環與等待，以及在安靜中慢慢圓滿。'],
+    phoenix: ['鳳翼火', 'rare', ['#fff6d6', '#ffcf5c', '#ff5a6e', '#7d1650'], '❧', '它在每一次停頓後重新振翅，把燃盡的灰燼化為新的羽翼。象徵重生、浴火後的堅強，以及跌倒後仍願意再飛一次。'],
+    sakura: ['櫻吹雪火', 'epic', ['#fffafc', '#ffd3e6', '#ff8fbf', '#5d7f4e'], '❀', '它在短暫的盛開裡把花瓣送向風中，讓美好在離開時也成為祝福。象徵珍惜當下、溫柔的告別，以及每一次相遇的可貴。'],
+    galaxy: ['星河火', 'epic', ['#f8f6ff', '#c3b6ff', '#6f6cff', '#1b1446'], '✶', '它從緩慢的第一顆星開始，越轉越快，最後匯成整條旋轉的銀河。象徵累積、加速成長，以及微小的光終會連成一片。'],
+    aurora: ['極光火', 'special', ['#f2fff9', '#86ffcf', '#43c8ff', '#6a3dff'], '∿', '四組三拍的節奏在夜空展開成流動的光帶，只在最專注的時刻出現。象徵奇蹟、靈感的降臨，以及在寒冷中依然閃耀的希望。']
   };
 
   const FINALIZE_MS = 1300;
@@ -228,6 +233,51 @@
       && total <= 5200;
   }
 
+  // ---------- 新火焰 ----------
+  // 月輪火：4 下，長—短—長（像月亮的盈缺）。
+  function matchMoon(v) {
+    return v.length === 3
+      && isPause([v[0], v[2]], 350, 1050, 1.8)
+      && v[1] >= 50 && v[1] <= 280
+      && v[1] <= Math.min(v[0], v[2]) * 0.5;
+  }
+
+  // 鳳翼火：5 下，停—短—停—短（雷脈火的反向，像振翅）。
+  function matchPhoenix(v) {
+    return v.length === 4
+      && isPause([v[0], v[2]], 300, 980, 1.8)
+      && isShort([v[1], v[3]], 50, 280, 2)
+      && mean([v[0], v[2]]) >= mean([v[1], v[3]]) * 1.8;
+  }
+
+  // 櫻吹雪火：7 下，停—停—短—短—停—停（心願火的反向）。
+  function matchSakura(v) {
+    return v.length === 6
+      && isPause([v[0], v[1], v[4], v[5]], 300, 980, 2)
+      && isShort([v[2], v[3]], 50, 280, 2)
+      && mean([v[0], v[1], v[4], v[5]]) >= mean([v[2], v[3]]) * 1.8;
+  }
+
+  // 星河火：8 下，一下比一下快（從慢慢的第一顆星越轉越快）。
+  function matchGalaxy(v) {
+    if (v.length !== 7) return false;
+    const steady = v.every((value, index) => index === 0 || value <= v[index - 1] * 1.12);
+    return steady
+      && v[0] >= 400 && v[0] <= 1200
+      && v[6] >= 40 && v[6] <= 230
+      && v[0] >= v[6] * 2.4;
+  }
+
+  // 極光火：12 下，三下一組 × 4 組（組內快、組間停頓）。
+  function matchAurora(v) {
+    if (v.length !== 11) return false;
+    const pauses = [v[2], v[5], v[8]];
+    const shortBeats = [v[0], v[1], v[3], v[4], v[6], v[7], v[9], v[10]];
+    return isPause(pauses, 320, 1000, 1.9)
+      && isShort(shortBeats, 45, 260, 2.4)
+      && mean(pauses) >= mean(shortBeats) * 2;
+  }
+
   function classifyCommon(values) {
     const sample = values.length > 2 ? values.slice(-2) : values;
     if (!sample.length) return 'spark';
@@ -246,10 +296,15 @@
     const count = taps.length;
     if (count === 4 && matchRainbow(values)) return 'rainbow';
     if (count === 4 && matchFrost(values)) return 'frost';
+    if (count === 4 && matchMoon(values)) return 'moon';
     if (count === 5 && matchThunder(values)) return 'thunder';
+    if (count === 5 && matchPhoenix(values)) return 'phoenix';
     if (count === 6 && matchTide(values)) return 'tide';
     if (count === 7 && matchHeart(values)) return 'heart';
+    if (count === 7 && matchSakura(values)) return 'sakura';
     if (count === 8 && matchEcho(values)) return 'echo';
+    if (count === 8 && matchGalaxy(values)) return 'galaxy';
+    if (count === 12 && matchAurora(values)) return 'aurora';
     if (count === 9 && matchBlue(values)) return 'blue-party';
     if (count === 10 && matchDawn(values)) return 'dawn';
     if (count === 12 && matchPure(values)) return 'pure-spark';

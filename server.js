@@ -19,7 +19,8 @@ const RARITY_RANK = {
   ember: 1, azure: 1, dream: 1, forest: 1, spark: 1,
   rainbow: 2, frost: 2, thunder: 2, tide: 2,
   heart: 3, echo: 3, 'blue-party': 3, dawn: 3,
-  dark: 4, 'pure-spark': 4
+  dark: 4, 'pure-spark': 4,
+  moon: 2, phoenix: 2, sakura: 3, galaxy: 3, aurora: 4
 };
 const ONLINE_MS = 8000;
 // 開放模式：不需要房間代碼，所有手機都在同一個空間自動配對。
@@ -650,7 +651,9 @@ const PICKER_PALETTES = [
   'f2ffd5-9cff64-1fd69a-15665c', 'ffffff-ffe47d-ff9d42-e64535', 'ff5c5c-ffd65c-48e48d-6b71ff',
   'f7ffff-b8f4ff-4fc3ff-5b7cff', 'fff9b0-ffd60a-9d4edd-3a0ca3', 'd9fff8-4ee3c4-00a8cc-224d8f',
   'fff2f8-ffadd2-ff5ca8-9b245f', 'f7fbff-b9ddff-7f76ff-30236f', 'effcff-6ee7ff-147cff-2720a8',
-  'fffdf0-ffe08a-ff9f5a-d84a32', 'e9e4ff-7660b8-2a1d45-050308', 'ffffff-fff7c7-ffd95e-ff8b35'
+  'fffdf0-ffe08a-ff9f5a-d84a32', 'e9e4ff-7660b8-2a1d45-050308', 'ffffff-fff7c7-ffd95e-ff8b35',
+  'fbfdff-dfe8ff-9fb4ff-2d3170', 'fff6d6-ffcf5c-ff5a6e-7d1650', 'fffafc-ffd3e6-ff8fbf-5d7f4e',
+  'f8f6ff-c3b6ff-6f6cff-1b1446', 'f2fff9-86ffcf-43c8ff-6a3dff'
 ];
 
 function prewarmIcons() {
