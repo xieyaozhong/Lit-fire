@@ -14,6 +14,13 @@ const DEVICE_TTL_MS = 1000 * 60 * 10;
 const BUMP_WINDOW_MS = 1700;
 const MATCH_COOLDOWN_MS = 2000;
 const REMOTE_GRACE_MS = 320;
+const FUSION_MAX_PARTS = 6;
+const RARITY_RANK = {
+  ember: 1, azure: 1, dream: 1, forest: 1, spark: 1,
+  rainbow: 2, frost: 2, thunder: 2, tide: 2,
+  heart: 3, echo: 3, 'blue-party': 3, dawn: 3,
+  dark: 4, 'pure-spark': 4
+};
 const ONLINE_MS = 8000;
 // 開放模式：不需要房間代碼，所有手機都在同一個空間自動配對。
 // 代碼含 O，一般房間代碼不會使用 O，因此不會衝突。
@@ -124,7 +131,10 @@ function validFlame(flame) {
       ? flame.rhythm.map(Number).filter(Number.isFinite).slice(0, 12)
       : [],
     bornAt: Number.isFinite(Number(flame.bornAt)) ? Number(flame.bornAt) : Date.now(),
-    origin: String(flame.origin || '').slice(0, 30)
+    origin: String(flame.origin || '').slice(0, 30),
+    ...(Array.isArray(flame.fusion?.parts)
+      ? { fusion: { parts: flame.fusion.parts.map((part) => String(part).slice(0, 12)).filter(Boolean).slice(0, FUSION_MAX_PARTS) } }
+      : {})
   };
 }
 
@@ -180,9 +190,90 @@ function resolveRoles(a, b) {
   if (aHas && !bHas) return { source: a, receiver: b };
   if (bHas && !aHas) return { source: b, receiver: a };
   if (sameFlame(a.flame, b.flame)) return { reason: 'same-flame' };
-  if (a.intent === 'send' && b.intent === 'receive') return { source: a, receiver: b };
-  if (b.intent === 'send' && a.intent === 'receive') return { source: b, receiver: a };
-  return { reason: a.intent === 'receive' ? 'both-receive' : 'both-send' };
+  // 兩邊都有火：預設融合成同一把新火；只有手動按「我要接火」的一方會直接接收對方的火。
+  const aTakes = a.intentManual && a.intent === 'receive';
+  const bTakes = b.intentManual && b.intent === 'receive';
+  if (aTakes && !bTakes) return { source: b, receiver: a };
+  if (bTakes && !aTakes) return { source: a, receiver: b };
+  return { fuse: true };
+}
+
+function hexToRgb(hex) {
+  const n = Number.parseInt(String(hex).slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixHex(a, b) {
+  const x = hexToRgb(a);
+  const y = hexToRgb(b);
+  return `#${x.map((value, index) => Math.round((value + y[index]) / 2).toString(16).padStart(2, '0')).join('')}`;
+}
+
+function flameParts(flame) {
+  if (Array.isArray(flame.fusion?.parts) && flame.fusion.parts.length) return flame.fusion.parts;
+  return [String(flame.name || '火').split('・')[0]];
+}
+
+/** 兩把火融合：顏色各取一半、名稱列出所有來源，類型沿用較稀有的那一把（保留特效）。 */
+function fuseFlame(first, second) {
+  const rank = (flame) => RARITY_RANK[flame.type] || 0;
+  const [major, minor] = [first, second].sort((x, y) => rank(y) - rank(x)
+    || String(x.type).localeCompare(String(y.type))
+    || (Number(x.seed) || 0) - (Number(y.seed) || 0));
+  const pad = (colors) => {
+    const list = colors.slice(0, 4);
+    while (list.length < 4) list.push(list[list.length - 1]);
+    return list;
+  };
+  const a = pad(major.colors);
+  const b = pad(minor.colors);
+  const parts = [...flameParts(major), ...flameParts(minor)].slice(0, FUSION_MAX_PARTS);
+  const shown = parts.slice(0, 3).join('×') + (parts.length > 3 ? `等${parts.length}種` : '');
+  const now = Date.now();
+  return {
+    id: makeId(),
+    type: major.type,
+    name: `融合火・${shown}`.slice(0, 30),
+    colors: [mixHex(a[0], b[0]), a[1], b[2], mixHex(a[3], b[3])],
+    seed: ((Number(major.seed) || 1) * 31 + (Number(minor.seed) || 1)) % 2147483647,
+    tempo: Math.round(((Number(major.tempo) || 0) + (Number(minor.tempo) || 0)) / 2),
+    rhythm: [...(major.rhythm || []).slice(0, 6), ...(minor.rhythm || []).slice(0, 6)],
+    bornAt: now,
+    origin: `${major.origin || ''}&${minor.origin || ''}`.slice(0, 30),
+    fusion: { parts }
+  };
+}
+
+function fuseDevices(a, aRoom, b, bRoom) {
+  const now = Date.now();
+  const fused = fuseFlame(a.flame, b.flame);
+  a.flame = { ...fused, id: makeId() };
+  b.flame = { ...fused, id: makeId() };
+  a.intent = 'send';
+  b.intent = 'send';
+  a.intentManual = false;
+  b.intentManual = false;
+  const transfer = {
+    id: makeId(),
+    at: now,
+    kind: 'fusion',
+    fromId: a.id,
+    fromName: a.name,
+    toId: b.id,
+    toName: b.name,
+    flameName: fused.name,
+    colors: fused.colors
+  };
+  for (const device of [a, b]) {
+    device.lastTransfer = transfer;
+    device.matchedAt = now;
+    device.lastBumpAt = 0;
+  }
+  for (const room of new Set([aRoom, bRoom])) {
+    room.lastTransfer = transfer;
+    room.updatedAt = now;
+  }
+  return transfer;
 }
 
 function transferFlame(source, sourceRoom, receiver, receiverRoom) {
@@ -196,6 +287,8 @@ function transferFlame(source, sourceRoom, receiver, receiverRoom) {
   // 接到火的人立刻成為下一個傳火者，可以繼續往下傳。
   receiver.intent = 'send';
   source.intent = 'send';
+  receiver.intentManual = false;
+  source.intentManual = false;
 
   const transfer = {
     id: makeId(),
@@ -247,8 +340,10 @@ function handleBump(req, res, room, device, body) {
 
   if (body.intent === 'send' || body.intent === 'receive') {
     device.intent = body.intent;
+    device.intentManual = true;
   } else {
     device.intent = device.flame ? 'send' : 'receive';
+    device.intentManual = false;
   }
 
   // 剛配對成功的手機，忽略碰撞後的餘震，避免重複傳火或跳出失敗訊息。
@@ -316,7 +411,9 @@ function matchEntries(a, b) {
     return undefined;
   }
   const roomOf = (device) => (device === a.device ? a.room : b.room);
-  const transfer = transferFlame(roles.source, roomOf(roles.source), roles.receiver, roomOf(roles.receiver));
+  const transfer = roles.fuse
+    ? fuseDevices(a.device, a.room, b.device, b.room)
+    : transferFlame(roles.source, roomOf(roles.source), roles.receiver, roomOf(roles.receiver));
   finishPending(a, { matched: true, transfer });
   finishPending(b, { matched: true, transfer });
   return undefined;
@@ -383,6 +480,7 @@ async function handleApi(req, res, pathname, url) {
       const device = touchDevice(room, String(body.deviceId || ''));
       if (!device) return json(res, 404, { ok: false, error: '找不到裝置' });
 
+      device.intentManual = false;
       if (body.flame === null) {
         device.flame = null;
         device.intent = 'receive';
@@ -402,6 +500,7 @@ async function handleApi(req, res, pathname, url) {
       const device = touchDevice(room, String(body.deviceId || ''));
       if (!device) return json(res, 404, { ok: false, error: '找不到裝置' });
       device.intent = body.intent === 'send' ? 'send' : 'receive';
+      device.intentManual = true;
       return json(res, 200, { ok: true, state: roomState(room, device.id) });
     }
 
@@ -488,8 +587,14 @@ async function serveFlameIcon(res, url) {
 }
 
 /** 動態 manifest：帶入 ?c= 時，安裝後的 App 圖示就是那一把火的顏色。 */
-function serveManifest(res, url) {
-  const key = colorsKey(parseColors(url.searchParams.get('c')));
+function readCookie(req, name) {
+  const match = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+function serveManifest(req, res, url) {
+  // 沒有指定顏色時，使用「換圖示」存下的選擇（cookie），否則用預設火焰。
+  const key = colorsKey(parseColors(url.searchParams.get('c') || readCookie(req, 'fp_icon')));
   const icon = (size, purpose) => ({
     src: `/flame-icon.png?c=${key}&s=${size}`,
     sizes: `${size}x${size}`,
@@ -510,7 +615,8 @@ function serveManifest(res, url) {
   res.writeHead(200, {
     'Content-Type': mimeTypes['.webmanifest'],
     'Content-Length': Buffer.byteLength(body),
-    'Cache-Control': 'no-cache'
+    'Cache-Control': 'no-cache',
+    Vary: 'Cookie'
   });
   res.end(body);
 }
@@ -521,7 +627,7 @@ const server = http.createServer((req, res) => {
     return handleApi(req, res, url.pathname, url);
   }
   if (req.method === 'GET' && url.pathname === '/flame-icon.png') return serveFlameIcon(res, url);
-  if (req.method === 'GET' && url.pathname === '/manifest.webmanifest') return serveManifest(res, url);
+  if (req.method === 'GET' && url.pathname === '/manifest.webmanifest') return serveManifest(req, res, url);
   return serveStatic(res, url.pathname);
 });
 
@@ -538,7 +644,24 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
+// 預先畫好「換圖示」選單中的 15 種火焰縮圖，第一次打開選單就不必等待。
+const PICKER_PALETTES = [
+  'fff0a8-ff9f43-ff4d2e-7e1f2b', 'e9ffff-69e7ff-168cff-3927a8', 'fff0ff-ff8bd8-9a5cff-43206f',
+  'f2ffd5-9cff64-1fd69a-15665c', 'ffffff-ffe47d-ff9d42-e64535', 'ff5c5c-ffd65c-48e48d-6b71ff',
+  'f7ffff-b8f4ff-4fc3ff-5b7cff', 'fff9b0-ffd60a-9d4edd-3a0ca3', 'd9fff8-4ee3c4-00a8cc-224d8f',
+  'fff2f8-ffadd2-ff5ca8-9b245f', 'f7fbff-b9ddff-7f76ff-30236f', 'effcff-6ee7ff-147cff-2720a8',
+  'fffdf0-ffe08a-ff9f5a-d84a32', 'e9e4ff-7660b8-2a1d45-050308', 'ffffff-fff7c7-ffd95e-ff8b35'
+];
+
+function prewarmIcons() {
+  PICKER_PALETTES.reduce(
+    (chain, key) => chain.then(() => flameIconPng(parseColors(key), 144)).catch(() => {}),
+    Promise.resolve()
+  );
+}
+
 server.listen(PORT, HOST, () => {
+  setTimeout(prewarmIcons, 1500).unref();
   console.log(`\n🔥 傳火計畫已啟動`);
   console.log(`本機：http://localhost:${PORT}`);
   console.log(`同網路手機：請以電腦區域網路 IP 開啟，例如 http://192.168.1.10:${PORT}`);

@@ -85,8 +85,7 @@ const SUCCESS_QUIET_MS = 2600;
 const BUMP_REASONS = {
   'no-partner': ['沒有感應到另一支手機', '兩支手機要在差不多同一瞬間輕碰；也可以把靈敏度數字調低一點。', '◎'],
   'no-flame': ['兩支手機都還沒有火', '請其中一人先在中央點火區點出火焰，再碰一次。', '○'],
-  'both-send': ['兩支手機都想傳火', '兩邊都已經有火了。請要接火的人點「我要接火」，再碰一次。', '⇄'],
-  'both-receive': ['兩支手機都在等接火', '請擁有想傳出去火焰的人點「我要傳火」，再碰一次。', '⇄'],
+
   'same-flame': ['你們已經擁有同一簇火', '這把火已經傳過了，試著碰碰下一位旅人吧！', '✦']
 };
 
@@ -380,8 +379,17 @@ function applyServerState(serverState, initial = false) {
   const transfer = serverState.lastTransfer;
   if (transfer && transfer.id !== state.lastTransferId) {
     state.lastTransferId = transfer.id;
+    const involved = transfer.toId === state.deviceId || transfer.fromId === state.deviceId;
     // 首次載入時看到的是以前的紀錄，不再重播成功動畫。
-    if (!initial && transfer.toId === state.deviceId) {
+    if (!initial && involved && transfer.kind === 'fusion') {
+      const partner = transfer.fromId === state.deviceId ? transfer.toName : transfer.fromName;
+      state.successAt = Date.now();
+      setTransferStatus('success', '兩把火交融成功', `你和 ${partner} 的火交融成「${transfer.flameName}」。`, '✺');
+      window.dispatchEvent(new CustomEvent('firepass:transfer', { detail: { direction: 'fusion', transfer } }));
+      showToast(`和 ${partner} 的火交融了！`);
+      pulseScreen();
+      scheduleRelayHint();
+    } else if (!initial && transfer.toId === state.deviceId) {
       state.successAt = Date.now();
       setTransferStatus('success', '火焰已傳入你的手中', `${transfer.fromName} 把「${transfer.flameName}」傳給了你。`, '✦');
       window.dispatchEvent(new CustomEvent('firepass:transfer', { detail: { direction: 'received', transfer } }));
@@ -405,7 +413,7 @@ function scheduleRelayHint() {
   setTimeout(() => {
     if (state.successAt !== successAt || !state.flame) return;
     if (!elements.transferStatus.classList.contains('success')) return;
-    setTransferStatus('idle', '火已在你手中', '找下一支手機輕碰一下，就能繼續把火傳下去。', '🔥');
+    setTransferStatus('idle', '火已在你手中', '碰沒有火的手機就能傳下去；碰有火的手機會再融合出新的火。', '🔥');
   }, SUCCESS_QUIET_MS + 600);
 }
 
@@ -727,7 +735,9 @@ function setRole(role, { manual = false, quiet = false } = {}) {
     if (role === 'send' && !state.flame) {
       setTransferStatus('idle', '尚未擁有火焰', '請先在中央點火區點出火焰；沒有火時會自動變成接火。', '○');
     } else if (role === 'send') {
-      setTransferStatus('idle', '準備傳出火焰', '和沒有火的手機輕碰一下，就會自動把火傳過去。', '🔥');
+      setTransferStatus('idle', '準備傳火', '碰沒有火的手機＝把火傳過去；碰也有火的手機＝兩邊都得到融合火焰。', '🔥');
+    } else if (state.flame && state.roleManual) {
+      setTransferStatus('idle', '只接火、不融合', '碰到有火的手機時，你會直接換成對方的火。', '🫴');
     } else {
       setTransferStatus('idle', '準備接收火焰', '和有火的手機輕碰一下，就會自動接到火。', '🫴');
     }

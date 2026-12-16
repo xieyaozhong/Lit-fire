@@ -336,11 +336,13 @@
   function triggerOverlay(kind, detail) {
     window.clearTimeout(overlayTimer);
     const received = kind === 'received';
+    const fusion = kind === 'fusion';
     const flameColor = readFlameColor();
+    const secondaryColor = ignitionButton ? getComputedStyle(ignitionButton).getPropertyValue('--flame-secondary').trim() : '';
     overlay.style.setProperty('--feedback-primary', flameColor || (received ? '#8ff7ff' : '#ffd56b'));
-    overlay.style.setProperty('--feedback-secondary', received ? '#9d8cff' : '#ff8d65');
-    labelTitle.textContent = received ? '接火成功' : '傳火成功';
-    labelDetail.textContent = detail || (received ? '火種已傳入你的手中' : '火種已成功交給對方');
+    overlay.style.setProperty('--feedback-secondary', fusion && secondaryColor ? secondaryColor : received ? '#9d8cff' : '#ff8d65');
+    labelTitle.textContent = fusion ? '融合成功' : received ? '接火成功' : '傳火成功';
+    labelDetail.textContent = detail || (fusion ? '兩把火交融成新的火焰' : received ? '火種已傳入你的手中' : '火種已成功交給對方');
 
     overlay.classList.remove('active');
     void overlay.offsetWidth;
@@ -367,7 +369,7 @@
   }
 
   function playHaptic(kind, detail) {
-    const received = kind === 'received';
+    const received = kind === 'received' || kind === 'fusion';
     const pattern = received
       ? [70, 35, 105, 45, 190]
       : [105, 45, 165];
@@ -402,7 +404,7 @@
     if (!signature || signature === lastSuccessSignature) return;
 
     lastSuccessSignature = signature;
-    const kind = title.includes('傳入你的手中') || title.includes('接收') ? 'received' : 'sent';
+    const kind = title.includes('交融') ? 'fusion' : title.includes('傳入你的手中') || title.includes('接收') ? 'received' : 'sent';
     playHaptic(kind, detail);
   }
 

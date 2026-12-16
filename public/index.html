@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="description" content="用點擊節奏點燃獨一無二的火焰，再透過手機碰撞把火傳給另一個人。" />
   <title>傳火計畫</title>
-  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/flame-icon.png?s=180" />
   <link rel="mask-icon" href="/icon.svg" color="#ff9f43" />
@@ -115,7 +115,7 @@
           <span class="step">03</span>
           <div>
             <h2>讓兩支手機輕碰傳火</h2>
-            <p>兩台手機都開啟動作感測後輕碰一下：有火的會自動傳給沒火的。</p>
+            <p>兩台手機都開啟動作感測後輕碰一下：有火的會傳給沒火的；兩邊都有火就會融合。</p>
           </div>
         </div>
 
@@ -178,7 +178,7 @@
     <ol>
       <li>按「開始傳火」，不需要房間代碼，所有手機會自動互相配對。</li>
       <li>在中央圓形區依照自己的節奏點擊，停下後生成火焰。</li>
-      <li>有火的手機自動成為傳火方，沒火的自動接火；兩邊都有火時再手動選擇。</li>
+      <li>有火的手機自動傳給沒火的手機；兩邊都有火時，雙方都會得到兩把火的融合火焰（想直接換成對方的火，就按「我要接火」）。</li>
       <li>兩台手機都啟用動作感測，再輕碰手機邊緣或同時做一下短促晃動。</li>
     </ol>
     <p class="dialog-note">手機瀏覽器無法直接以 NFC 進行瀏覽器對瀏覽器傳輸，因此本專案採用「碰撞感測＋伺服器即時配對」：同一瞬間碰撞的兩支手機會被配成一對，同一個 Wi-Fi 的手機會優先配對。人很多的活動可改用私人房間代碼分組。</p>
@@ -201,11 +201,12 @@
   <script src="/forest-variant-effects.js?v=1" defer></script>
   <script src="/dawn-sunrise-animation.js?v=1" defer></script>
   <script src="/airdrop-transfer.js?v=2" defer></script>
-  <script src="/flame-app-icon.js?v=1" defer></script>
-  <script src="/app.js?v=2" defer></script>
-  <script src="/transfer-haptic-feedback.js?v=2" defer></script>
+  <script src="/flame-app-icon.js?v=3" defer></script>
+  <script src="/flame-fusion-display.js?v=1" defer></script>
+  <script src="/app.js?v=3" defer></script>
+  <script src="/transfer-haptic-feedback.js?v=3" defer></script>
   <script src="/persistent-flame.js?v=2" defer></script>
   <script src="/flame-variant-display-guard.js?v=1" defer></script>
-  <script src="/pwa-install.js?v=2" defer></script>
+  <script src="/pwa-install.js?v=3" defer></script>
 </body>
 </html>

@@ -103,20 +103,29 @@
     document.body.appendChild(card);
   }
 
+  // 讓其他模組（例如「更換 App 圖示」）也能觸發安裝。
+  window.firePassInstall = {
+    available: () => Boolean(deferredPrompt),
+    async prompt() {
+      if (!deferredPrompt) return false;
+      const promptEvent = deferredPrompt;
+      deferredPrompt = null;
+      removeCard();
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice.catch(() => null);
+      return choice?.outcome === 'accepted';
+    }
+  };
+
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     deferredPrompt = event;
+    window.dispatchEvent(new CustomEvent('firepass:installable'));
     showCard({
       title: '把傳火計畫安裝到主畫面',
       message: '安裝後會像 App 一樣全螢幕開啟。小提示：先點出火焰再安裝，主畫面圖示就會是你的火。',
       actionLabel: '立即安裝',
-      onAction: async () => {
-        if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        await deferredPrompt.userChoice;
-        deferredPrompt = null;
-        removeCard();
-      }
+      onAction: () => window.firePassInstall.prompt()
     });
   });
 

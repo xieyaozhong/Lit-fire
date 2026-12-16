@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check flame-icon.js && node --check public/app.js && node --check public/flame-app-icon.js && node --check public/airdrop-transfer.js"
+    "check": "node --check server.js && node --check flame-icon.js && node --check public/app.js && node --check public/flame-app-icon.js && node --check public/airdrop-transfer.js && node --check public/flame-fusion-display.js && node --check public/transfer-haptic-feedback.js"
   },
   "engines": {
     "node": ">=18"
