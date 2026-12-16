@@ -78,11 +78,30 @@ const FLAME_TYPES = {
   }
 };
 
+const LOBBY_CODE = 'LOBBY';
+const BUMP_COOLDOWN_MS = 900;
+const SUCCESS_QUIET_MS = 2600;
+
+const BUMP_REASONS = {
+  'no-partner': ['沒有感應到另一支手機', '兩支手機要在差不多同一瞬間輕碰；也可以把靈敏度數字調低一點。', '◎'],
+  'no-flame': ['兩支手機都還沒有火', '請其中一人先在中央點火區點出火焰，再碰一次。', '○'],
+  'both-send': ['兩支手機都想傳火', '兩邊都已經有火了。請要接火的人點「我要接火」，再碰一次。', '⇄'],
+  'both-receive': ['兩支手機都在等接火', '請擁有想傳出去火焰的人點「我要傳火」，再碰一次。', '⇄'],
+  'same-flame': ['你們已經擁有同一簇火', '這把火已經傳過了，試著碰碰下一位旅人吧！', '✦']
+};
+
 const state = {
   roomCode: '',
   deviceId: '',
   deviceName: '',
-  role: 'send',
+  mode: 'open',
+  role: 'receive',
+  roleManual: false,
+  lastFlamePresence: null,
+  onlineCount: 0,
+  pollInFlight: false,
+  rejoining: false,
+  successAt: 0,
   flame: null,
   isResettingFlame: false,
   flameRevision: 0,
@@ -138,21 +157,41 @@ function setJoinMessage(message, isError = false) {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    cache: 'no-store',
-    ...options
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.ok === false) {
-    throw new Error(data.error || `連線失敗（${response.status}）`);
+  const { timeout = 12000, ...fetchOptions } = options;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeout) : 0;
+  try {
+    const response = await fetch(path, {
+      headers: { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) },
+      cache: 'no-store',
+      ...fetchOptions,
+      ...(controller ? { signal: controller.signal } : {})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) {
+      const error = new Error(data.error || `連線失敗（${response.status}）`);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      const timeoutError = new Error('連線逾時，請再試一次');
+      timeoutError.status = 0;
+      throw timeoutError;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  return data;
 }
 
 function roomUrl() {
   const url = new URL(window.location.href);
-  url.searchParams.set('room', state.roomCode);
+  url.hash = '';
+  url.searchParams.delete('airdrop');
+  if (state.mode === 'room' && state.roomCode) url.searchParams.set('room', state.roomCode);
+  else url.searchParams.delete('room');
   return url.toString();
 }
 
@@ -171,47 +210,68 @@ async function copyText(text, successMessage) {
   }
 }
 
-async function joinRoom(createNew) {
+/**
+ * kind = 'open'：不需要房間代碼，和任何同時碰撞的手機自動配對。
+ * kind = 'room'：使用私人房間代碼（留空則建立新的私人房間）。
+ */
+async function joinRoom(kind = 'open', { auto = false } = {}) {
   const name = elements.nameInput.value.trim() || '星火旅人';
-  const requestedRoom = createNew ? '' : elements.roomInput.value.trim();
-  if (!createNew && requestedRoom.length < 5) {
-    setJoinMessage('請輸入完整的 5 碼房間代碼。', true);
-    return;
+  const requestedRoom = kind === 'room' ? elements.roomInput.value.trim() : '';
+  if (kind === 'room' && requestedRoom && requestedRoom.length < 5) {
+    setJoinMessage('請輸入完整的 5 碼房間代碼，或留空建立新的私人房間。', true);
+    return false;
   }
 
   elements.createRoomButton.disabled = true;
   elements.joinRoomButton.disabled = true;
-  setJoinMessage('正在連接火種房間…');
+  setJoinMessage(auto ? '正在自動連線…（伺服器剛喚醒時可能需要十幾秒）' : '正在連線…');
 
   try {
     const data = await api('/api/join', {
       method: 'POST',
-      body: JSON.stringify({ name, roomCode: requestedRoom })
+      timeout: 45000,
+      body: JSON.stringify(kind === 'open' ? { name, mode: 'open' } : { name, roomCode: requestedRoom })
     });
 
-    state.roomCode = data.roomCode;
-    state.deviceId = data.deviceId;
     state.deviceName = name;
     localStorage.setItem('firePassingName', name);
-    elements.roomCodeLabel.textContent = state.roomCode;
-    elements.joinPanel.classList.add('hidden');
-    elements.experiencePanel.classList.remove('hidden');
-    elements.connectionBadge.textContent = '已連線';
-    elements.connectionBadge.classList.add('online');
-
-    const url = new URL(window.location.href);
-    url.searchParams.set('room', state.roomCode);
-    history.replaceState({}, '', url);
-
-    applyServerState(data.state, true);
-    startPolling();
-    showToast(`已進入房間 ${state.roomCode}`);
+    enterExperience(data);
+    setJoinMessage('');
+    showToast(state.mode === 'open' ? '已連線，碰一下身邊的手機就能傳火' : `已進入私人房間 ${state.roomCode}`);
+    return true;
   } catch (error) {
     setJoinMessage(error.message, true);
+    return false;
   } finally {
     elements.createRoomButton.disabled = false;
     elements.joinRoomButton.disabled = false;
   }
+}
+
+function enterExperience(data) {
+  state.roomCode = data.roomCode;
+  state.deviceId = data.deviceId;
+  state.mode = data.state?.mode || (data.roomCode === LOBBY_CODE ? 'open' : 'room');
+
+  const isOpen = state.mode === 'open';
+  const roomLabel = document.querySelector('.room-strip .mini-label');
+  if (roomLabel) roomLabel.textContent = isOpen ? '傳火模式' : '私人房間';
+  elements.roomCodeLabel.textContent = isOpen ? '自動配對' : state.roomCode;
+  elements.copyLinkButton.textContent = isOpen ? '複製邀請連結' : '複製房間連結';
+  elements.joinPanel.classList.add('hidden');
+  elements.experiencePanel.classList.remove('hidden');
+  setOnline(true);
+
+  history.replaceState({}, '', roomUrl());
+
+  applyServerState(data.state, true);
+  syncAutoRole(Boolean(state.flame), { force: true });
+  startPolling();
+}
+
+function setOnline(online) {
+  elements.connectionBadge.textContent = online ? '已連線' : '重新連線';
+  elements.connectionBadge.classList.toggle('online', online);
 }
 
 function leaveRoom() {
@@ -221,6 +281,7 @@ function leaveRoom() {
   state.deviceId = '';
   state.flame = null;
   state.lastTransferId = '';
+  state.lastFlamePresence = null;
   elements.experiencePanel.classList.add('hidden');
   elements.joinPanel.classList.remove('hidden');
   elements.roomInput.value = '';
@@ -242,24 +303,60 @@ function stopPolling() {
 }
 
 async function pollState() {
-  if (!state.roomCode || !state.deviceId) return;
+  if (!state.roomCode || !state.deviceId || state.pollInFlight || state.rejoining) return;
+  state.pollInFlight = true;
   try {
-    const data = await api(`/api/state?room=${encodeURIComponent(state.roomCode)}&device=${encodeURIComponent(state.deviceId)}`);
-    elements.connectionBadge.textContent = '已連線';
-    elements.connectionBadge.classList.add('online');
+    const data = await api(`/api/state?room=${encodeURIComponent(state.roomCode)}&device=${encodeURIComponent(state.deviceId)}`, { timeout: 8000 });
+    setOnline(true);
     applyServerState(data.state);
   } catch (error) {
-    elements.connectionBadge.textContent = '重新連線';
-    elements.connectionBadge.classList.remove('online');
+    if (error.status === 404) {
+      // 伺服器重啟或手機休眠太久：自動重新加入並帶回原本的火焰。
+      rejoinSilently();
+      return;
+    }
+    setOnline(false);
     if (Date.now() - state.lastApiErrorAt > 5000) {
       state.lastApiErrorAt = Date.now();
       showToast(error.message);
     }
+  } finally {
+    state.pollInFlight = false;
   }
+}
+
+async function rejoinSilently() {
+  if (state.rejoining || !state.roomCode) return;
+  state.rejoining = true;
+  setOnline(false);
+  try {
+    const body = { name: state.deviceName || elements.nameInput.value.trim() || '星火旅人' };
+    if (state.mode === 'open') body.mode = 'open';
+    else body.roomCode = state.roomCode;
+    if (state.flame) body.flame = state.flame;
+    const data = await api('/api/join', { method: 'POST', timeout: 45000, body: JSON.stringify(body) });
+    state.roomCode = data.roomCode;
+    state.deviceId = data.deviceId;
+    setOnline(true);
+    applyServerState(data.state);
+    if (state.roleManual) syncIntent();
+  } catch {
+    // 下一次輪詢會再試。
+  } finally {
+    state.rejoining = false;
+  }
+}
+
+function resumeConnection() {
+  if (!state.roomCode || document.hidden) return;
+  if (!state.pollTimer) startPolling();
+  else pollState();
 }
 
 function applyServerState(serverState, initial = false) {
   if (!serverState) return;
+  if (Number.isFinite(serverState.onlineCount)) state.onlineCount = serverState.onlineCount;
+  if (serverState.mode) state.mode = serverState.mode;
   renderPeople(serverState.devices || []);
 
   const current = serverState.current;
@@ -283,16 +380,43 @@ function applyServerState(serverState, initial = false) {
   const transfer = serverState.lastTransfer;
   if (transfer && transfer.id !== state.lastTransferId) {
     state.lastTransferId = transfer.id;
-    if (transfer.toId === state.deviceId) {
+    // 首次載入時看到的是以前的紀錄，不再重播成功動畫。
+    if (!initial && transfer.toId === state.deviceId) {
+      state.successAt = Date.now();
       setTransferStatus('success', '火焰已傳入你的手中', `${transfer.fromName} 把「${transfer.flameName}」傳給了你。`, '✦');
+      window.dispatchEvent(new CustomEvent('firepass:transfer', { detail: { direction: 'received', transfer } }));
       showToast(`收到 ${transfer.fromName} 的「${transfer.flameName}」`);
       pulseScreen();
-    } else if (transfer.fromId === state.deviceId) {
+      scheduleRelayHint();
+    } else if (!initial && transfer.fromId === state.deviceId) {
+      state.successAt = Date.now();
       setTransferStatus('success', '傳火成功', `你的「${transfer.flameName}」已傳給 ${transfer.toName}。`, '✓');
+      window.dispatchEvent(new CustomEvent('firepass:transfer', { detail: { direction: 'sent', transfer } }));
       showToast(`已把火傳給 ${transfer.toName}`);
       pulseScreen();
     }
   }
+
+  if (current) syncAutoRole(Boolean(state.flame));
+}
+
+function scheduleRelayHint() {
+  const successAt = state.successAt;
+  setTimeout(() => {
+    if (state.successAt !== successAt || !state.flame) return;
+    if (!elements.transferStatus.classList.contains('success')) return;
+    setTransferStatus('idle', '火已在你手中', '找下一支手機輕碰一下，就能繼續把火傳下去。', '🔥');
+  }, SUCCESS_QUIET_MS + 600);
+}
+
+/** 有火就自動當傳火方，沒火就自動接火；手動選的角色保留到火焰狀態改變為止。 */
+function syncAutoRole(hasFlame, { force = false } = {}) {
+  if (!force && state.lastFlamePresence === hasFlame) return;
+  state.lastFlamePresence = hasFlame;
+  state.roleManual = false;
+  const quiet = Date.now() - state.successAt < SUCCESS_QUIET_MS
+    || elements.transferStatus.classList.contains('searching');
+  setRole(hasFlame ? 'send' : 'receive', { manual: false, quiet });
 }
 
 function renderPeople(devices) {
@@ -300,6 +424,23 @@ function renderPeople(devices) {
   if (!devices.length) {
     elements.peopleList.innerHTML = '<div class="person-row"><small>尚無旅人</small></div>';
     return;
+  }
+
+  if (state.mode === 'open') {
+    const others = Math.max(0, state.onlineCount - 1);
+    const summary = document.createElement('div');
+    summary.className = 'person-row';
+    summary.innerHTML = `
+      <div class="person-main">
+        <span class="person-avatar">✦</span>
+        <div>
+          <strong>${others ? `另有 ${others} 位旅人在線` : '目前只有你在線'}</strong>
+          <small>不用房間代碼，碰到誰就傳給誰</small>
+        </div>
+      </div>
+      <small>自動配對</small>
+    `;
+    elements.peopleList.appendChild(summary);
   }
 
   devices.forEach((device) => {
@@ -319,9 +460,12 @@ function renderPeople(devices) {
     elements.peopleList.appendChild(row);
   });
 
-  const otherCount = devices.filter((device) => !device.isCurrent).length;
-  if (otherCount > 0 && elements.transferStatus.classList.contains('idle')) {
-    setTransferStatus('idle', '另一支手機已加入', '選擇角色並同時輕碰手機，即可傳遞火焰。', '◉');
+  const otherCount = state.mode === 'open'
+    ? Math.max(0, state.onlineCount - 1)
+    : devices.filter((device) => !device.isCurrent).length;
+  const statusTitle = elements.transferStatus.querySelector('strong')?.textContent || '';
+  if (otherCount > 0 && elements.transferStatus.classList.contains('idle') && statusTitle === '等待另一支手機') {
+    setTransferStatus('idle', '準備好了', '把兩支手機輕碰一下就會自動傳火：有火的傳給沒火的。', '◉');
   }
 }
 
@@ -442,7 +586,7 @@ async function finalizeRhythm() {
   state.ignoreEmptyServerUntil = Date.now() + 10000;
   state.flame = flame;
   renderFlame(flame, true);
-  setRole('send');
+  syncAutoRole(true);
   elements.ignitionText.innerHTML = '火種已成';
   navigator.vibrate?.([35, 40, 80]);
 
@@ -500,6 +644,12 @@ function renderFlame(flame, celebrate = false) {
   }
 
   if (celebrate) pulseScreen();
+  announceFlame(flame);
+}
+
+/** 通知其他模組（例如 App 圖示）目前的火焰已改變。 */
+function announceFlame(flame) {
+  window.dispatchEvent(new CustomEvent('firepass:flame', { detail: { flame: flame || null } }));
 }
 
 async function resetFlame(sendToServer = true) {
@@ -512,7 +662,7 @@ async function resetFlame(sendToServer = true) {
   state.tapTimes = [];
   clearFlameVisuals();
   resetFlameUi();
-  setRole('receive');
+  syncAutoRole(false);
 
   if (!sendToServer || !state.roomCode) {
     if (resetRevision === state.flameRevision) state.isResettingFlame = false;
@@ -562,30 +712,39 @@ function resetFlameUi(clearState = true) {
   elements.tempoLabel.textContent = '-- BPM';
   elements.rhythmDots.innerHTML = '';
   elements.ignitionText.innerHTML = '點擊<br>點火';
+  announceFlame(null);
 }
 
-async function setRole(role, sync = true) {
+function setRole(role, { manual = false, quiet = false } = {}) {
   state.role = role;
+  if (manual) state.roleManual = true;
   elements.sendRoleButton.classList.toggle('active', role === 'send');
   elements.receiveRoleButton.classList.toggle('active', role === 'receive');
+  elements.sendRoleButton.dataset.auto = String(!state.roleManual && role === 'send');
+  elements.receiveRoleButton.dataset.auto = String(!state.roleManual && role === 'receive');
 
-  if (role === 'send' && !state.flame) {
-    setTransferStatus('idle', '尚未擁有火焰', '請先用中央點火區生成火焰，或改成接火模式。', '○');
-  } else if (role === 'send') {
-    setTransferStatus('idle', '準備傳出火焰', '等待另一支手機選擇接火並一起碰撞。', '🔥');
-  } else {
-    setTransferStatus('idle', '準備接收火焰', '等待擁有火焰的手機與你一起碰撞。', '🫴');
+  if (!quiet) {
+    if (role === 'send' && !state.flame) {
+      setTransferStatus('idle', '尚未擁有火焰', '請先在中央點火區點出火焰；沒有火時會自動變成接火。', '○');
+    } else if (role === 'send') {
+      setTransferStatus('idle', '準備傳出火焰', '和沒有火的手機輕碰一下，就會自動把火傳過去。', '🔥');
+    } else {
+      setTransferStatus('idle', '準備接收火焰', '和有火的手機輕碰一下，就會自動接到火。', '🫴');
+    }
   }
 
-  if (sync && state.roomCode) {
-    try {
-      await api('/api/intent', {
-        method: 'POST',
-        body: JSON.stringify({ roomCode: state.roomCode, deviceId: state.deviceId, intent: role })
-      });
-    } catch (error) {
-      showToast(error.message);
-    }
+  if (manual) syncIntent();
+}
+
+async function syncIntent() {
+  if (!state.roomCode || !state.deviceId) return;
+  try {
+    await api('/api/intent', {
+      method: 'POST',
+      body: JSON.stringify({ roomCode: state.roomCode, deviceId: state.deviceId, intent: state.role })
+    });
+  } catch (error) {
+    showToast(error.message);
   }
 }
 
@@ -597,38 +756,61 @@ function setTransferStatus(kind, title, detail, icon) {
   `;
 }
 
+function motionNeedsPermission() {
+  return typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+}
+
+/**
+ * iPhone 必須在使用者點擊的當下要求權限，所以要在 click 處理器一開始（任何 await 之前）呼叫。
+ * Android 不需要權限，直接回傳 true。
+ */
+function requestMotionAccess() {
+  if (state.motionEnabled) return Promise.resolve(true);
+  if (typeof DeviceMotionEvent === 'undefined') return Promise.resolve(false);
+  if (!motionNeedsPermission()) return Promise.resolve(true);
+  try {
+    return DeviceMotionEvent.requestPermission()
+      .then((permission) => permission === 'granted')
+      .catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+async function activateMotionFrom(permissionPromise, { announce = false } = {}) {
+  const granted = await permissionPromise;
+  if (granted) {
+    startMotion(announce);
+  } else if (typeof DeviceMotionEvent === 'undefined') {
+    elements.motionStatus.textContent = '此裝置不支援';
+    elements.motionHint.textContent = '仍可兩人同時按「模擬碰撞」來傳火。';
+  } else if (motionNeedsPermission()) {
+    elements.motionStatus.textContent = '權限未開啟';
+    elements.motionHint.textContent = '請再按一次「啟用動作感測」並選擇允許；或兩人同時按「模擬碰撞」。';
+  }
+  return granted;
+}
+
+function startMotion(announce = true) {
+  if (state.motionEnabled) return;
+  state.motionHandler = handleDeviceMotion;
+  window.addEventListener('devicemotion', state.motionHandler, { passive: true });
+  state.motionEnabled = true;
+  elements.motionOrb.classList.add('active');
+  elements.motionStatus.textContent = '已啟用，等待碰撞';
+  elements.motionHint.textContent = '用手機側邊或底部輕碰另一支手機，不要用力撞螢幕。';
+  elements.enableMotionButton.textContent = '關閉動作感測';
+  if (announce) showToast('動作感測已啟用');
+}
+
 async function enableMotion() {
   if (state.motionEnabled) {
     disableMotion();
     return;
   }
-
-  if (typeof DeviceMotionEvent === 'undefined') {
-    elements.motionStatus.textContent = '此裝置不支援';
-    elements.motionHint.textContent = '仍可使用「模擬碰撞」測試傳火。';
-    showToast('此瀏覽器無法使用動作感測');
-    return;
-  }
-
-  try {
-    if (typeof DeviceMotionEvent.requestPermission === 'function') {
-      const permission = await DeviceMotionEvent.requestPermission();
-      if (permission !== 'granted') throw new Error('你沒有允許動作感測權限');
-    }
-
-    state.motionHandler = handleDeviceMotion;
-    window.addEventListener('devicemotion', state.motionHandler, { passive: true });
-    state.motionEnabled = true;
-    elements.motionOrb.classList.add('active');
-    elements.motionStatus.textContent = '已啟用，等待碰撞';
-    elements.motionHint.textContent = '請讓兩台手機輕碰邊緣，避免用力撞擊螢幕。';
-    elements.enableMotionButton.textContent = '關閉動作感測';
-    showToast('動作感測已啟用');
-  } catch (error) {
-    elements.motionStatus.textContent = '權限未開啟';
-    elements.motionHint.textContent = '請在 Safari 設定中允許動作與方向存取，或使用模擬碰撞。';
-    showToast(error.message);
-  }
+  const permission = requestMotionAccess();
+  const granted = await activateMotionFrom(permission, { announce: true });
+  if (!granted) showToast(typeof DeviceMotionEvent === 'undefined' ? '此瀏覽器無法使用動作感測' : '沒有取得動作感測權限');
 }
 
 function disableMotion() {
@@ -638,7 +820,9 @@ function disableMotion() {
   state.lastMotionMagnitude = null;
   elements.motionOrb.classList.remove('active', 'bump');
   elements.motionStatus.textContent = '尚未啟用';
-  elements.motionHint.textContent = 'iPhone 需點擊按鈕後允許「動作與方向」權限。';
+  elements.motionHint.textContent = motionNeedsPermission()
+    ? 'iPhone 需點擊按鈕後允許「動作與方向」權限。'
+    : '按下按鈕即可開始偵測碰撞。';
   elements.enableMotionButton.textContent = '啟用動作感測';
 }
 
@@ -662,39 +846,49 @@ function handleDeviceMotion(event) {
   const scale = clamp(1 + strength / 35, 1, 1.3);
   elements.motionOrb.style.transform = `scale(${scale})`;
 
-  if (strength >= threshold && Date.now() - state.lastBumpAt > 2100) {
+  if (strength >= threshold && Date.now() - state.lastBumpAt > BUMP_COOLDOWN_MS) {
     triggerBump(strength);
   }
 }
 
 async function triggerBump(strength = 12) {
-  if (!state.roomCode) return;
-  state.lastBumpAt = Date.now();
+  if (!state.roomCode || !state.deviceId) return;
+  const now = Date.now();
+  // 剛傳火成功時，碰撞後的晃動不要再觸發。
+  if (now - state.successAt < 2200) return;
+  state.lastBumpAt = now;
   elements.motionOrb.classList.add('bump');
   setTimeout(() => elements.motionOrb.classList.remove('bump'), 350);
-  navigator.vibrate?.([60, 35, 60]);
-  setTransferStatus('searching', '感受到碰撞', '正在尋找 1.7 秒內同步碰撞的另一支手機…', '◌');
+  navigator.vibrate?.(40);
+  setTransferStatus('searching', '感受到碰撞', '正在配對同一瞬間碰撞的手機…', '◌');
 
+  const bumpId = (state.bumpSeq = (state.bumpSeq || 0) + 1);
   try {
     const data = await api('/api/bump', {
       method: 'POST',
+      timeout: 9000,
       body: JSON.stringify({
         roomCode: state.roomCode,
         deviceId: state.deviceId,
-        intent: state.role,
+        intent: state.roleManual ? state.role : 'auto',
         strength: clamp(Math.round(strength * 4), 1, 100)
       })
     });
+    // 被新的碰撞取代或在冷卻中：交給最新的那一次處理。
+    if (data.superseded || data.ignored) return;
     applyServerState(data.state);
-    if (!data.matched) {
-      setTimeout(() => {
-        if (elements.transferStatus.classList.contains('searching')) {
-          setTransferStatus('idle', '這次沒有配對成功', '請確認兩支手機在同一房間，並更接近同一時間碰撞。', '◎');
-        }
-      }, 1900);
-    }
+    if (data.matched || bumpId !== state.bumpSeq) return;
+    if (Date.now() - state.successAt < SUCCESS_QUIET_MS) return;
+    const [title, detail, icon] = BUMP_REASONS[data.reason] || BUMP_REASONS['no-partner'];
+    setTransferStatus('idle', title, detail, icon);
+    navigator.vibrate?.([20, 40, 20]);
   } catch (error) {
-    setTransferStatus('idle', '碰撞同步失敗', error.message, '!');
+    if (error.status === 404) {
+      rejoinSilently();
+      setTransferStatus('idle', '正在重新連線', '連線恢復後再碰一次就可以了。', '↻');
+      return;
+    }
+    if (bumpId === state.bumpSeq) setTransferStatus('idle', '碰撞同步失敗', error.message, '!');
   }
 }
 
@@ -940,25 +1134,33 @@ function initFlameRenderer() {
 }
 
 function bindEvents() {
-  elements.createRoomButton.addEventListener('click', () => joinRoom(true));
-  elements.joinRoomButton.addEventListener('click', () => joinRoom(false));
+  elements.createRoomButton.addEventListener('click', () => startFromTap('open'));
+  elements.joinRoomButton.addEventListener('click', () => startFromTap('room'));
   elements.roomInput.addEventListener('input', () => {
     elements.roomInput.value = elements.roomInput.value.toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, '').slice(0, 5);
   });
   elements.roomInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') joinRoom(false);
+    if (event.key === 'Enter') startFromTap('room');
   });
   elements.ignitionButton.addEventListener('pointerdown', registerTap);
   elements.resetFlameButton.addEventListener('click', () => resetFlame(true));
-  elements.sendRoleButton.addEventListener('click', () => setRole('send'));
-  elements.receiveRoleButton.addEventListener('click', () => setRole('receive'));
+  elements.sendRoleButton.addEventListener('click', () => {
+    if (!state.motionEnabled) activateMotionFrom(requestMotionAccess());
+    setRole('send', { manual: true });
+  });
+  elements.receiveRoleButton.addEventListener('click', () => {
+    if (!state.motionEnabled) activateMotionFrom(requestMotionAccess());
+    setRole('receive', { manual: true });
+  });
   elements.enableMotionButton.addEventListener('click', enableMotion);
   elements.simulateBumpButton.addEventListener('click', () => triggerBump(12));
   elements.sensitivityInput.addEventListener('input', () => {
     elements.sensitivityOutput.textContent = elements.sensitivityInput.value;
   });
   elements.shareRoomButton.addEventListener('click', async () => {
-    const shareData = { title: '傳火計畫', text: `加入我的傳火房間：${state.roomCode}`, url: roomUrl() };
+    const shareData = state.mode === 'open'
+      ? { title: '傳火計畫', text: '打開傳火計畫，跟我碰一下手機就能接火！', url: roomUrl() }
+      : { title: '傳火計畫', text: `加入我的傳火房間：${state.roomCode}`, url: roomUrl() };
     if (navigator.share) {
       try {
         await navigator.share(shareData);
@@ -977,18 +1179,43 @@ function bindEvents() {
     if (event.target === elements.helpDialog) elements.helpDialog.close();
   });
   window.addEventListener('pagehide', stopPolling);
+  window.addEventListener('pageshow', resumeConnection);
+  window.addEventListener('online', resumeConnection);
+  document.addEventListener('visibilitychange', resumeConnection);
+
+  // 點火完成（火焰亮起）的瞬間就切換成傳火方，不必等下一次同步。
+  new MutationObserver(() => {
+    if (state.roomCode) syncAutoRole(elements.ignitionButton.classList.contains('lit'));
+  }).observe(elements.ignitionButton, { attributes: true, attributeFilter: ['class'] });
+}
+
+/** 一次點擊完成：連線＋要求動作感測權限（iPhone 必須在點擊當下要求）。 */
+function startFromTap(kind) {
+  const permission = requestMotionAccess();
+  joinRoom(kind).then((joined) => {
+    if (joined) activateMotionFrom(permission, { announce: true });
+  });
 }
 
 function initialize() {
   const savedName = localStorage.getItem('firePassingName');
   if (savedName) elements.nameInput.value = savedName;
   const roomFromUrl = new URL(window.location.href).searchParams.get('room');
-  if (roomFromUrl) elements.roomInput.value = roomFromUrl.toUpperCase().slice(0, 5);
+  const privateRoom = roomFromUrl ? roomFromUrl.toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, '').slice(0, 5) : '';
+  if (privateRoom) elements.roomInput.value = privateRoom;
 
   bindEvents();
   initAmbient();
   initFlameRenderer();
-  setRole('send', false);
+  setRole('receive', { quiet: true });
+  disableMotion();
+
+  // 回訪的旅人直接自動連線；Android 會同時開啟碰撞感測，iPhone 只需再按一次「啟用動作感測」。
+  if (savedName) {
+    joinRoom(privateRoom.length === 5 ? 'room' : 'open', { auto: true }).then((joined) => {
+      if (joined && !motionNeedsPermission()) activateMotionFrom(requestMotionAccess());
+    });
+  }
   if ('serviceWorker' in navigator && window.isSecureContext) {
     navigator.serviceWorker.register('/service-worker.js').catch(() => {});
   }

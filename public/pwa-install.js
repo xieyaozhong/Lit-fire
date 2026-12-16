@@ -108,7 +108,7 @@
     deferredPrompt = event;
     showCard({
       title: '把傳火計畫安裝到主畫面',
-      message: '安裝後會像 App 一樣全螢幕開啟，不需要 App Store。',
+      message: '安裝後會像 App 一樣全螢幕開啟。小提示：先點出火焰再安裝，主畫面圖示就會是你的火。',
       actionLabel: '立即安裝',
       onAction: async () => {
         if (!deferredPrompt) return;
@@ -130,7 +130,7 @@
       window.setTimeout(() => {
         showCard({
           title: '安裝到 iPhone 主畫面',
-          message: '點 Safari 下方的分享按鈕，再選「加入主畫面」。',
+          message: '點 Safari 的分享按鈕，再選「加入主畫面」。先點出火焰再加入，圖示就會是你的火。',
           actionLabel: '',
           onAction: null
         });

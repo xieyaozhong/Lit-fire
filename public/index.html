@@ -13,7 +13,7 @@
   <title>傳火計畫</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/flame-icon.png?s=180" />
   <link rel="mask-icon" href="/icon.svg" color="#ff9f43" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/clean-ui.css?v=1" />
@@ -34,8 +34,8 @@
       <div class="section-heading">
         <span class="step">01</span>
         <div>
-          <h2>進入火種房間</h2>
-          <p>兩台手機加入同一組代碼，才可以互相傳火。</p>
+          <h2>開始傳火</h2>
+          <p>不需要房間代碼。按下開始後，和身邊的手機輕碰一下就能傳火。</p>
         </div>
       </div>
 
@@ -45,13 +45,13 @@
       </label>
 
       <label class="field">
-        <span>房間代碼</span>
-        <input id="roomInput" maxlength="5" inputmode="text" autocomplete="off" placeholder="留空即可建立新房間" />
+        <span>私人房間代碼（選填）</span>
+        <input id="roomInput" maxlength="5" inputmode="text" autocomplete="off" placeholder="人很多時才需要，可留空" />
       </label>
 
       <div class="button-row">
-        <button id="createRoomButton" class="primary-button" type="button">建立房間</button>
-        <button id="joinRoomButton" class="secondary-button" type="button">加入房間</button>
+        <button id="createRoomButton" class="primary-button" type="button">開始傳火</button>
+        <button id="joinRoomButton" class="secondary-button" type="button">使用私人房間</button>
       </div>
       <p id="joinMessage" class="inline-message" role="status"></p>
     </section>
@@ -115,7 +115,7 @@
           <span class="step">03</span>
           <div>
             <h2>讓兩支手機輕碰傳火</h2>
-            <p>兩台手機都開啟動作感測，選擇傳火或接火，並在 1.7 秒內輕碰或同時晃動。</p>
+            <p>兩台手機都開啟動作感測後輕碰一下：有火的會自動傳給沒火的。</p>
           </div>
         </div>
 
@@ -123,12 +123,12 @@
           <button id="sendRoleButton" class="role-button active" data-role="send" type="button">
             <span>🔥</span>
             <strong>我要傳火</strong>
-            <small>手機需先擁有火焰</small>
+            <small>有火時自動選擇</small>
           </button>
           <button id="receiveRoleButton" type="button" class="role-button" data-role="receive">
             <span>🫴</span>
             <strong>我要接火</strong>
-            <small>準備接收相同火焰</small>
+            <small>沒火時自動選擇</small>
           </button>
         </div>
 
@@ -176,12 +176,12 @@
     <p class="eyebrow">HOW IT WORKS</p>
     <h2>傳火流程</h2>
     <ol>
-      <li>第一支手機建立房間，第二支手機輸入相同代碼加入。</li>
+      <li>按「開始傳火」，不需要房間代碼，所有手機會自動互相配對。</li>
       <li>在中央圓形區依照自己的節奏點擊，停下後生成火焰。</li>
-      <li>有火焰的人選「我要傳火」，另一人選「我要接火」。</li>
+      <li>有火的手機自動成為傳火方，沒火的自動接火；兩邊都有火時再手動選擇。</li>
       <li>兩台手機都啟用動作感測，再輕碰手機邊緣或同時做一下短促晃動。</li>
     </ol>
-    <p class="dialog-note">手機瀏覽器無法直接以 NFC 進行瀏覽器對瀏覽器傳輸，因此本專案採用「碰撞感測＋同房間伺服器配對」完成實際效果。</p>
+    <p class="dialog-note">手機瀏覽器無法直接以 NFC 進行瀏覽器對瀏覽器傳輸，因此本專案採用「碰撞感測＋伺服器即時配對」：同一瞬間碰撞的兩支手機會被配成一對，同一個 Wi-Fi 的手機會優先配對。人很多的活動可改用私人房間代碼分組。</p>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -200,11 +200,12 @@
   <script src="/frost-mist-effect.js?v=1" defer></script>
   <script src="/forest-variant-effects.js?v=1" defer></script>
   <script src="/dawn-sunrise-animation.js?v=1" defer></script>
-  <script src="/airdrop-transfer.js?v=1" defer></script>
-  <script src="/app.js" defer></script>
+  <script src="/airdrop-transfer.js?v=2" defer></script>
+  <script src="/flame-app-icon.js?v=1" defer></script>
+  <script src="/app.js?v=2" defer></script>
   <script src="/transfer-haptic-feedback.js?v=2" defer></script>
   <script src="/persistent-flame.js?v=2" defer></script>
   <script src="/flame-variant-display-guard.js?v=1" defer></script>
-  <script src="/pwa-install.js?v=1" defer></script>
+  <script src="/pwa-install.js?v=2" defer></script>
 </body>
 </html>

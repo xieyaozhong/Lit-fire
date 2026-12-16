@@ -59,9 +59,9 @@
       const payload = decodePayload(encoded);
       const flame = sanitizeFlame(payload?.flame);
       if (!flame) return null;
-      if (payload.room) {
+      if (payload.room && payload.room !== 'LOBBY') {
         const room = String(payload.room).toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, '').slice(0, 5);
-        if (room) {
+        if (room.length === 5) {
           const url = new URL(window.location.href);
           url.searchParams.set('room', room);
           history.replaceState({}, '', `${url.pathname}${url.search}${window.location.hash}`);
@@ -88,9 +88,11 @@
   function flameShareUrl() {
     const url = new URL(window.location.href);
     url.search = '';
-    url.searchParams.set('room', currentRoom);
+    // 開放模式（LOBBY）不需要房間代碼，只有私人房間才帶入代碼。
+    const privateRoom = currentRoom && currentRoom !== 'LOBBY' ? currentRoom : '';
+    if (privateRoom) url.searchParams.set('room', privateRoom);
     url.searchParams.set('airdrop', '1');
-    const payload = encodePayload({ version: 1, room: currentRoom, flame: currentFlame });
+    const payload = encodePayload({ version: 1, room: privateRoom, flame: currentFlame });
     url.hash = `fire=${payload}`;
     return url.toString();
   }
@@ -118,7 +120,7 @@
     const flameName = currentFlame.name || '火種';
     const data = {
       title: `${flameName}｜傳火計畫`,
-      text: `我把「${flameName}」傳給你。開啟連結、加入房間後即可接火。`,
+      text: `我把「${flameName}」傳給你。開啟連結後即可接火。`,
       url
     };
 
@@ -239,10 +241,11 @@
       const notice = document.createElement('div');
       notice.id = 'incomingFlameNotice';
       notice.className = 'incoming-flame-notice';
-      notice.innerHTML = `<strong>收到 AirDrop 火種</strong><span>輸入名字並加入房間後，將自動接收「${pendingFlame.name || '火種'}」。</span>`;
+      notice.innerHTML = `<strong>收到 AirDrop 火種</strong><span>輸入名字並按下按鈕後，將自動接收「${pendingFlame.name || '火種'}」。</span>`;
       joinPanel.querySelector('.section-heading')?.insertAdjacentElement('afterend', notice);
-      const joinButton = document.getElementById('joinRoomButton');
-      if (joinButton) joinButton.textContent = '加入並接火';
+      const hasPrivateRoom = new URL(window.location.href).searchParams.get('room');
+      const joinButton = document.getElementById(hasPrivateRoom ? 'joinRoomButton' : 'createRoomButton');
+      if (joinButton) joinButton.textContent = hasPrivateRoom ? '加入並接火' : '開始並接火';
     }
 
     const helpItems = document.querySelectorAll('#helpDialog li');
