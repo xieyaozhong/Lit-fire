@@ -136,6 +136,7 @@
 
   function clear() {
     particles.length = 0;
+    window.firePassThemedFire?.reset();
     ctx.clearRect(0, 0, cssWidth, cssHeight);
   }
 
@@ -173,6 +174,37 @@
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 1.14 * pulse, 0, Math.PI * 2);
     ctx.fill();
+
+    // 新火焰：火本身用不同的方式燃燒（themed-fire.js），取代一般的火焰形狀。
+    const themed = window.firePassThemedFire;
+    const flameType = button.dataset.flameType;
+    if (themed && themed.has(flameType)) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.96, 0, Math.PI * 2);
+      ctx.clip();
+      themed.draw(flameType, ctx, {
+        cx,
+        cy,
+        radius,
+        baseY: cy + radius * 0.6,
+        time,
+        colors: { primary, secondary, light, dark }
+      });
+      ctx.restore();
+      ctx.save();
+      ctx.lineWidth = Math.max(1.5, radius * 0.025);
+      ctx.strokeStyle = rgba(primary, 0.72);
+      ctx.shadowBlur = 14;
+      ctx.shadowColor = rgba(primary, 0.8);
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * (0.98 + Math.sin(time * 0.0022) * 0.012), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      particles.length = 0;
+      requestAnimationFrame(frame);
+      return;
+    }
 
     ctx.save();
     ctx.beginPath();
