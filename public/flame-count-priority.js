@@ -58,7 +58,7 @@
     const shortAverage = mean(shortBeats);
     const pauseAverage = mean(pauses);
     const validShorts = shortBeats.filter((value) => Number.isFinite(value) && value >= 45 && value <= 340).length;
-    const validPauses = pauses.every((value) => Number.isFinite(value) && value >= 280 && value <= 1180);
+    const validPauses = pauses.every((value) => Number.isFinite(value) && value >= 280 && value <= 1250);
     const clearlySeparated = pauses.filter((value) => value >= Math.max(260, shortAverage * 1.35)).length >= 2;
 
     return validShorts >= 6

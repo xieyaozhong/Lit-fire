@@ -50,6 +50,8 @@
   };
 
   const FINALIZE_MS = 1300;
+  // 「停頓」最長可以到 1.25 秒（再久就會因為 1.3 秒沒點而直接成火）。
+  const PAUSE_MAX = 1250;
   const RESET_GAP_MS = 1650;
   const DARK_WAIT_MS = 7000;
 
@@ -160,7 +162,7 @@
 
   function matchRainbow(v) {
     return v.length === 3
-      && v[0] >= 350 && v[0] <= 1050
+      && v[0] >= 350 && v[0] <= PAUSE_MAX
       && v[1] <= v[0] * 0.9
       && v[2] <= v[1] * 0.88
       && v[2] >= 50;
@@ -171,26 +173,26 @@
       && v[0] >= 50 && v[0] <= 320
       && v[1] >= v[0] * 1.1
       && v[2] >= v[1] * 1.12
-      && v[2] <= 1050;
+      && v[2] <= PAUSE_MAX;
   }
 
   function matchThunder(v) {
     return v.length === 4
       && isShort([v[0], v[2]], 50, 280, 2)
-      && isPause([v[1], v[3]], 300, 980, 1.8)
+      && isPause([v[1], v[3]], 300, PAUSE_MAX, 1.8)
       && mean([v[1], v[3]]) >= mean([v[0], v[2]]) * 1.8;
   }
 
   function matchTide(v) {
     if (v.length !== 5) return false;
     const [a, b, c, d, e] = v;
-    return a >= 350 && a <= 1050
+    return a >= 350 && a <= PAUSE_MAX
       && a > b * 1.05
       && b > c * 1.15
       && c >= 50 && c <= 320
       && d > c * 1.15
       && e > d * 1.05
-      && e <= 1050
+      && e <= PAUSE_MAX
       && Math.abs(a - e) / Math.max(a, e) <= 0.42
       && Math.abs(b - d) / Math.max(b, d) <= 0.45;
   }
@@ -198,13 +200,13 @@
   function matchHeart(v) {
     return v.length === 6
       && isShort([v[0], v[1], v[4], v[5]], 50, 280, 2)
-      && isPause([v[2], v[3]], 300, 920, 1.8);
+      && isPause([v[2], v[3]], 300, PAUSE_MAX, 1.8);
   }
 
   function matchEcho(v) {
     return v.length === 7
       && isShort([v[0], v[2], v[4], v[6]], 50, 280, 2)
-      && isPause([v[1], v[3], v[5]], 260, 860, 1.8);
+      && isPause([v[1], v[3], v[5]], 260, PAUSE_MAX, 1.8);
   }
 
   function matchBlue(v) {
@@ -216,7 +218,7 @@
 
   function matchDawn(v) {
     return v.length === 9
-      && isPause([v[0], v[2], v[5]], 360, 980, 1.9)
+      && isPause([v[0], v[2], v[5]], 360, PAUSE_MAX, 1.9)
       && isShort([v[1], v[3], v[4], v[6], v[7], v[8]], 50, 240, 2.1);
   }
 
@@ -237,7 +239,7 @@
   // 月輪火：4 下，長—短—長（像月亮的盈缺）。
   function matchMoon(v) {
     return v.length === 3
-      && isPause([v[0], v[2]], 350, 1050, 1.8)
+      && isPause([v[0], v[2]], 350, PAUSE_MAX, 1.8)
       && v[1] >= 50 && v[1] <= 280
       && v[1] <= Math.min(v[0], v[2]) * 0.5;
   }
@@ -245,7 +247,7 @@
   // 鳳翼火：5 下，停—短—停—短（雷脈火的反向，像振翅）。
   function matchPhoenix(v) {
     return v.length === 4
-      && isPause([v[0], v[2]], 300, 980, 1.8)
+      && isPause([v[0], v[2]], 300, PAUSE_MAX, 1.8)
       && isShort([v[1], v[3]], 50, 280, 2)
       && mean([v[0], v[2]]) >= mean([v[1], v[3]]) * 1.8;
   }
@@ -253,7 +255,7 @@
   // 櫻吹雪火：7 下，停—停—短—短—停—停（心願火的反向）。
   function matchSakura(v) {
     return v.length === 6
-      && isPause([v[0], v[1], v[4], v[5]], 300, 980, 2)
+      && isPause([v[0], v[1], v[4], v[5]], 300, PAUSE_MAX, 2)
       && isShort([v[2], v[3]], 50, 280, 2)
       && mean([v[0], v[1], v[4], v[5]]) >= mean([v[2], v[3]]) * 1.8;
   }
@@ -263,7 +265,7 @@
     if (v.length !== 7) return false;
     const steady = v.every((value, index) => index === 0 || value <= v[index - 1] * 1.12);
     return steady
-      && v[0] >= 400 && v[0] <= 1200
+      && v[0] >= 400 && v[0] <= PAUSE_MAX
       && v[6] >= 40 && v[6] <= 230
       && v[0] >= v[6] * 2.4;
   }
@@ -273,7 +275,7 @@
     if (v.length !== 11) return false;
     const pauses = [v[2], v[5], v[8]];
     const shortBeats = [v[0], v[1], v[3], v[4], v[6], v[7], v[9], v[10]];
-    return isPause(pauses, 320, 1000, 1.9)
+    return isPause(pauses, 320, PAUSE_MAX, 1.9)
       && isShort(shortBeats, 45, 260, 2.4)
       && mean(pauses) >= mean(shortBeats) * 2;
   }

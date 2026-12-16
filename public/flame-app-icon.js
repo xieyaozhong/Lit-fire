@@ -406,6 +406,9 @@
     if (!isStandalone) {
       return '如果已經安裝傳火 App，請從主畫面打開 App，再按「換圖示」→「一鍵換成這個圖示」。';
     }
+    if (justApplied && currentKey() === loadedKey) {
+      return '新圖示已交給系統 ✓ Chrome 會自動換上（可能先跳出視窗請你確認）；通常在關閉 App 後生效，有些手機要等充電並連上 Wi-Fi 時才會換。';
+    }
     if (currentKey() === loadedKey) {
       return '這個圖示已經交給系統了。Chrome 會自動換上（可能先跳出視窗請你確認）；通常在關閉 App 後生效，有些手機要等充電並連上 Wi-Fi 時才會換。';
     }
@@ -505,10 +508,7 @@
 
   // 一鍵套用後重新整理回來：告訴使用者接下來由系統完成。
   if (justApplied) {
-    const showApplied = () => {
-      openDialog();
-      applyText.textContent = '新圖示已交給系統 ✓ Chrome 會自動換上（可能先跳出視窗請你確認）；通常在關閉 App 後生效，有些手機要等充電並連上 Wi-Fi 時才會換。';
-    };
+    const showApplied = () => openDialog();
     let shown = false;
     const once = () => {
       if (shown) return;
