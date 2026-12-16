@@ -17,25 +17,35 @@
   const VARIANTS = {
     ember: [
       { id: 'ember-corona', label: '日冕', chance: .22, style: 'a', glow: '255,215,112', hue: 5, speed: 3.1, ringSpeed: 3.35, flashSpeed: 2.42, scale: 1.035, brightness: 1.18, saturate: 1.08 },
-      { id: 'ember-amber', label: '琥珀', chance: .11, style: 'b', glow: '255,145,72', hue: -9, speed: 2.45, ringSpeed: 2.65, flashSpeed: 1.76, scale: 1.055, brightness: 1.22, saturate: 1.18 }
+      { id: 'ember-amber', label: '琥珀', chance: .11, style: 'b', glow: '255,145,72', hue: -9, speed: 2.45, ringSpeed: 2.65, flashSpeed: 1.76, scale: 1.055, brightness: 1.22, saturate: 1.18 },
+      { id: 'ember-blaze', label: '熾陽', chance: .08, style: 'halo', glow: '255,190,90', hue: -3, speed: 2.9, ringSpeed: 3.2, flashSpeed: 2.3, scale: 1.04, brightness: 1.24, saturate: 1.1 },
+      { id: 'ember-magma', label: '熔心', chance: .05, style: 'ripple', glow: '255,120,60', hue: -14, speed: 2.6, ringSpeed: 2.2, flashSpeed: 2.0, scale: 1.05, brightness: 1.16, saturate: 1.25 }
     ],
     azure: [
       { id: 'azure-gale', label: '疾電', chance: .22, style: 'a', glow: '112,231,255', hue: -10, speed: 2.35, ringSpeed: 2.54, flashSpeed: 1.83, scale: 1.045, brightness: 1.2, saturate: 1.18 },
-      { id: 'azure-comet', label: '流光', chance: .11, style: 'b', glow: '112,162,255', hue: 12, speed: 2.75, ringSpeed: 2.97, flashSpeed: 1.98, scale: 1.025, brightness: 1.16, saturate: 1.12 }
+      { id: 'azure-comet', label: '流光', chance: .11, style: 'b', glow: '112,162,255', hue: 12, speed: 2.75, ringSpeed: 2.97, flashSpeed: 1.98, scale: 1.025, brightness: 1.16, saturate: 1.12 },
+      { id: 'azure-cyclone', label: '旋風', chance: .08, style: 'sparkle', glow: '140,240,255', hue: -16, speed: 2.1, ringSpeed: 2.4, flashSpeed: 1.7, scale: 1.05, brightness: 1.2, saturate: 1.15 },
+      { id: 'azure-clearsky', label: '晴空', chance: .05, style: 'halo', glow: '170,220,255', hue: 20, speed: 3.0, ringSpeed: 3.3, flashSpeed: 2.4, scale: 1.03, brightness: 1.18, saturate: 1.05 }
     ],
     dream: [
       { id: 'dream-moonveil', label: '月幕', chance: .22, style: 'a', glow: '255,170,226', hue: 8, speed: 3.7, ringSpeed: 4, flashSpeed: 2.89, scale: 1.025, brightness: 1.14, saturate: 1.1 },
-      { id: 'dream-stardust', label: '星塵', chance: .11, style: 'b', glow: '188,140,255', hue: -7, speed: 3.05, ringSpeed: 3.3, flashSpeed: 2.2, scale: 1.04, brightness: 1.18, saturate: 1.2 }
+      { id: 'dream-stardust', label: '星塵', chance: .11, style: 'b', glow: '188,140,255', hue: -7, speed: 3.05, ringSpeed: 3.3, flashSpeed: 2.2, scale: 1.04, brightness: 1.18, saturate: 1.2 },
+      { id: 'dream-starlit', label: '星夢', chance: .08, style: 'sparkle', glow: '230,170,255', hue: 14, speed: 3.6, ringSpeed: 4.4, flashSpeed: 2.9, scale: 1.035, brightness: 1.16, saturate: 1.14 },
+      { id: 'dream-drift', label: '浮光', chance: .05, style: 'ripple', glow: '255,190,240', hue: -12, speed: 3.9, ringSpeed: 3.0, flashSpeed: 3.1, scale: 1.03, brightness: 1.2, saturate: 1.08 }
     ],
     forest: [
       { id: 'forest-moss', label: '苔靈', chance: .22, style: 'a', glow: '142,255,145', hue: -7, speed: 3.25, ringSpeed: 3.51, flashSpeed: 2.54, scale: 1.025, brightness: 1.14, saturate: 1.1 },
       { id: 'forest-sprout', label: '新芽', chance: .11, style: 'b', glow: '105,255,194', hue: 11, speed: 2.65, ringSpeed: 2.86, flashSpeed: 1.91, scale: 1.05, brightness: 1.19, saturate: 1.18 },
       { id: 'forest-firefly', label: '螢火', chance: .08, style: 'firefly', glow: '214,255,118', hue: 6, speed: 3.1, ringSpeed: 3.35, flashSpeed: 2.4, scale: 1.03, brightness: 1.2, saturate: 1.18 },
-      { id: 'forest-vida', label: '維達', chance: .05, style: 'vida', glow: '82,214,120', hue: -14, speed: 3.55, ringSpeed: 3.84, flashSpeed: 2.78, scale: 1.01, brightness: 1.12, saturate: 1.08 }
+      { id: 'forest-vida', label: '維達', chance: .05, style: 'vida', glow: '82,214,120', hue: -14, speed: 3.55, ringSpeed: 3.84, flashSpeed: 2.78, scale: 1.01, brightness: 1.12, saturate: 1.08 },
+      { id: 'forest-dew', label: '晨露', chance: .06, style: 'twin', glow: '170,255,210', hue: 16, speed: 3.3, ringSpeed: 3.6, flashSpeed: 2.6, scale: 1.035, brightness: 1.18, saturate: 1.06 },
+      { id: 'forest-ancient', label: '古樹', chance: .04, style: 'halo', glow: '120,200,110', hue: -20, speed: 4.0, ringSpeed: 4.4, flashSpeed: 3.2, scale: 1.04, brightness: 1.1, saturate: 1.2 }
     ],
     spark: [
       { id: 'spark-drift', label: '飛絮', chance: .22, style: 'a', glow: '255,218,122', hue: 4, speed: 3.05, ringSpeed: 3.3, flashSpeed: 2.38, scale: 1.025, brightness: 1.17, saturate: 1.08 },
-      { id: 'spark-flare', label: '爆芒', chance: .11, style: 'b', glow: '255,165,76', hue: -6, speed: 2.15, ringSpeed: 2.32, flashSpeed: 1.55, scale: 1.065, brightness: 1.25, saturate: 1.16 }
+      { id: 'spark-flare', label: '爆芒', chance: .11, style: 'b', glow: '255,165,76', hue: -6, speed: 2.15, ringSpeed: 2.32, flashSpeed: 1.55, scale: 1.065, brightness: 1.25, saturate: 1.16 },
+      { id: 'spark-meteor', label: '流星', chance: .08, style: 'ripple', glow: '255,230,150', hue: 8, speed: 2.4, ringSpeed: 1.9, flashSpeed: 1.8, scale: 1.045, brightness: 1.22, saturate: 1.08 },
+      { id: 'spark-gemini', label: '雙子', chance: .05, style: 'twin', glow: '255,200,120', hue: -10, speed: 2.8, ringSpeed: 3.1, flashSpeed: 2.2, scale: 1.04, brightness: 1.18, saturate: 1.16 }
     ],
     rainbow: [
       { id: 'rainbow-prism', label: '稜鏡', chance: .2, style: 'a', glow: '255,225,128', hue: 16, speed: 2.8, ringSpeed: 3.02, flashSpeed: 2.18, scale: 1.045, brightness: 1.18, saturate: 1.22 },
@@ -131,11 +141,19 @@
     #ignitionButton[data-flame-variant-style="firefly"] .flame-variant-overlay::after{width:38%;opacity:.42}
     #ignitionButton[data-flame-variant-style="vida"] .flame-variant-overlay::before{border-style:solid;opacity:.34;animation-duration:7.2s}
     #ignitionButton[data-flame-variant-style="vida"] .flame-variant-overlay::after{width:58%;opacity:.52;animation-duration:4.4s}
+    #ignitionButton[data-flame-variant-style="twin"] .flame-variant-overlay::before{width:80%;border-style:double;border-width:4px;opacity:.7;animation-duration:6.4s}
+    #ignitionButton[data-flame-variant-style="twin"] .flame-variant-overlay::after{width:62%;background:none;border:1px solid rgba(var(--variant-glow),.5);box-shadow:0 0 14px rgba(var(--variant-glow),.28);animation:variant-orbit calc(var(--variant-ring-speed) * 1.4) linear infinite reverse}
+    #ignitionButton[data-flame-variant-style="halo"] .flame-variant-overlay::before{width:96%;border:0;box-shadow:none;background:radial-gradient(circle,rgba(var(--variant-glow),0) 52%,rgba(var(--variant-glow),.34) 60%,rgba(var(--variant-glow),0) 70%);animation:variant-breathe calc(var(--variant-flash-speed) * 1.3) ease-in-out infinite}
+    #ignitionButton[data-flame-variant-style="halo"] .flame-variant-overlay::after{width:50%;opacity:.7}
+    #ignitionButton[data-flame-variant-style="sparkle"] .flame-variant-overlay::before{width:84%;border:0;box-shadow:none;background:repeating-conic-gradient(rgba(var(--variant-glow),.75) 0deg 3deg,rgba(var(--variant-glow),0) 3deg 24deg);-webkit-mask:radial-gradient(circle,transparent 60%,#000 62%,#000 66%,transparent 68%);mask:radial-gradient(circle,transparent 60%,#000 62%,#000 66%,transparent 68%);animation-duration:calc(var(--variant-ring-speed) * 1.6)}
+    #ignitionButton[data-flame-variant-style="ripple"] .flame-variant-overlay::before{width:70%;border-width:2px;animation:variant-ripple var(--variant-ring-speed) ease-out infinite}
+    #ignitionButton[data-flame-variant-style="ripple"] .flame-variant-overlay::after{width:70%;background:none;border:1px solid rgba(var(--variant-glow),.45);animation:variant-ripple var(--variant-ring-speed) ease-out calc(var(--variant-ring-speed) / -2) infinite}
     #ignitionButton[data-flame-variant-style="otherworld"]{filter:hue-rotate(180deg) saturate(1.14) brightness(1.04)!important}
     #flameCard[data-flame-variant-style="otherworld"]{filter:hue-rotate(180deg) saturate(1.1) brightness(1.03)!important}
     #flameCard[data-flame-variant]{border-color:rgba(var(--variant-glow),.28)!important;box-shadow:0 0 0 1px rgba(var(--variant-glow),.07),0 0 25px rgba(var(--variant-glow),.1),inset 0 0 20px rgba(var(--variant-glow),.04)!important}
     #flameCard[data-flame-variant] #flameSigil{text-shadow:0 0 7px rgba(var(--variant-glow),.58),0 0 19px rgba(var(--variant-glow),.3)}
     @keyframes variant-orbit{from{transform:translate(-50%,-50%) rotate(0deg) scale(var(--variant-scale))}to{transform:translate(-50%,-50%) rotate(360deg) scale(var(--variant-scale))}}
+    @keyframes variant-ripple{0%{opacity:.95;transform:translate(-50%,-50%) scale(.82)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.42)}}
     @keyframes variant-breathe{0%,100%{opacity:.38;transform:translate(-50%,-50%) scale(.88)}50%{opacity:.92;transform:translate(-50%,-50%) scale(1.13)}}
     @keyframes variant-flash{0%,100%{opacity:.24;transform:translate(-50%,-50%) scale(.86)}45%{opacity:.85;transform:translate(-50%,-50%) scale(1.08)}55%{opacity:.38;transform:translate(-50%,-50%) scale(.96)}70%{opacity:1;transform:translate(-50%,-50%) scale(1.16)}}
   `;

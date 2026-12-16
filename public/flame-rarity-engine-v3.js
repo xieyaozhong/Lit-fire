@@ -52,6 +52,13 @@
   const FINALIZE_MS = 1300;
   // 「停頓」最長可以到 1.25 秒（再久就會因為 1.3 秒沒點而直接成火）。
   const PAUSE_MAX = 1250;
+  // 「短」最長 0.32 秒（原本 0.28 秒），手機上點得比較慢也能觸發。
+  const SHORT_MAX = 320;
+  // 幸運火：節奏原本只會點出常見火時，有機會升級成稀有／罕見火（特殊火仍然只能靠節奏）。
+  const LUCKY_RARE_CHANCE = 0.10;
+  const LUCKY_EPIC_CHANCE = 0.03;
+  const LUCKY_RARE_POOL = ['rainbow', 'frost', 'thunder', 'tide', 'moon', 'phoenix'];
+  const LUCKY_EPIC_POOL = ['heart', 'echo', 'blue-party', 'dawn', 'sakura', 'galaxy'];
   const RESET_GAP_MS = 1650;
   const DARK_WAIT_MS = 7000;
 
@@ -178,9 +185,9 @@
 
   function matchThunder(v) {
     return v.length === 4
-      && isShort([v[0], v[2]], 50, 280, 2)
+      && isShort([v[0], v[2]], 50, SHORT_MAX, 2)
       && isPause([v[1], v[3]], 300, PAUSE_MAX, 1.8)
-      && mean([v[1], v[3]]) >= mean([v[0], v[2]]) * 1.8;
+      && mean([v[1], v[3]]) >= mean([v[0], v[2]]) * 1.6;
   }
 
   function matchTide(v) {
@@ -199,14 +206,16 @@
 
   function matchHeart(v) {
     return v.length === 6
-      && isShort([v[0], v[1], v[4], v[5]], 50, 280, 2)
-      && isPause([v[2], v[3]], 300, PAUSE_MAX, 1.8);
+      && isShort([v[0], v[1], v[4], v[5]], 50, SHORT_MAX, 2)
+      && isPause([v[2], v[3]], 300, PAUSE_MAX, 1.8)
+      && mean([v[2], v[3]]) >= mean([v[0], v[1], v[4], v[5]]) * 1.5;
   }
 
   function matchEcho(v) {
     return v.length === 7
-      && isShort([v[0], v[2], v[4], v[6]], 50, 280, 2)
-      && isPause([v[1], v[3], v[5]], 260, PAUSE_MAX, 1.8);
+      && isShort([v[0], v[2], v[4], v[6]], 50, SHORT_MAX, 2)
+      && isPause([v[1], v[3], v[5]], 260, PAUSE_MAX, 1.8)
+      && mean([v[1], v[3], v[5]]) >= mean([v[0], v[2], v[4], v[6]]) * 1.5;
   }
 
   function matchBlue(v) {
@@ -219,7 +228,8 @@
   function matchDawn(v) {
     return v.length === 9
       && isPause([v[0], v[2], v[5]], 360, PAUSE_MAX, 1.9)
-      && isShort([v[1], v[3], v[4], v[6], v[7], v[8]], 50, 240, 2.1);
+      && isShort([v[1], v[3], v[4], v[6], v[7], v[8]], 50, SHORT_MAX, 2.1)
+      && mean([v[0], v[2], v[5]]) >= mean([v[1], v[3], v[4], v[6], v[7], v[8]]) * 1.5;
   }
 
   function matchPure(v) {
@@ -240,7 +250,7 @@
   function matchMoon(v) {
     return v.length === 3
       && isPause([v[0], v[2]], 350, PAUSE_MAX, 1.8)
-      && v[1] >= 50 && v[1] <= 280
+      && v[1] >= 50 && v[1] <= SHORT_MAX
       && v[1] <= Math.min(v[0], v[2]) * 0.5;
   }
 
@@ -248,16 +258,16 @@
   function matchPhoenix(v) {
     return v.length === 4
       && isPause([v[0], v[2]], 300, PAUSE_MAX, 1.8)
-      && isShort([v[1], v[3]], 50, 280, 2)
-      && mean([v[0], v[2]]) >= mean([v[1], v[3]]) * 1.8;
+      && isShort([v[1], v[3]], 50, SHORT_MAX, 2)
+      && mean([v[0], v[2]]) >= mean([v[1], v[3]]) * 1.6;
   }
 
   // 櫻吹雪火：7 下，停—停—短—短—停—停（心願火的反向）。
   function matchSakura(v) {
     return v.length === 6
       && isPause([v[0], v[1], v[4], v[5]], 300, PAUSE_MAX, 2)
-      && isShort([v[2], v[3]], 50, 280, 2)
-      && mean([v[0], v[1], v[4], v[5]]) >= mean([v[2], v[3]]) * 1.8;
+      && isShort([v[2], v[3]], 50, SHORT_MAX, 2)
+      && mean([v[0], v[1], v[4], v[5]]) >= mean([v[2], v[3]]) * 1.6;
   }
 
   // 星河火：8 下，一下比一下快（從慢慢的第一顆星越轉越快）。
@@ -276,8 +286,8 @@
     const pauses = [v[2], v[5], v[8]];
     const shortBeats = [v[0], v[1], v[3], v[4], v[6], v[7], v[9], v[10]];
     return isPause(pauses, 320, PAUSE_MAX, 1.9)
-      && isShort(shortBeats, 45, 260, 2.4)
-      && mean(pauses) >= mean(shortBeats) * 2;
+      && isShort(shortBeats, 45, SHORT_MAX, 2.4)
+      && mean(pauses) >= mean(shortBeats) * 1.8;
   }
 
   function classifyCommon(values) {
@@ -402,10 +412,33 @@
     }
   }
 
-  function generate(type) {
+  function showLuckyToast(name) {
+    const toast = document.getElementById('toast');
+    if (!toast) return;
+    toast.textContent = `幸運！這次的節奏意外點燃了「${name}」`;
+    toast.classList.add('show');
+    window.setTimeout(() => toast.classList.remove('show'), 3200);
+  }
+
+  /** 常見火有機會升級：10% 變成隨機稀有火、3% 變成隨機罕見火。 */
+  function luckyUpgrade(type) {
+    if (FLAMES[type]?.[1] !== 'common') return { type, lucky: false };
+    const roll = Math.random();
+    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)];
+    if (roll < LUCKY_EPIC_CHANCE) return { type: pick(LUCKY_EPIC_POOL), lucky: true };
+    if (roll < LUCKY_EPIC_CHANCE + LUCKY_RARE_CHANCE) return { type: pick(LUCKY_RARE_POOL), lucky: true };
+    return { type, lucky: false };
+  }
+
+  function generate(rhythmType) {
     if (locked) return;
     clearTimers();
+    const { type, lucky } = luckyUpgrade(rhythmType);
     const flame = makeFlame(type);
+    if (lucky) {
+      flame.lucky = true;
+      window.setTimeout(() => showLuckyToast(FLAMES[type][0]), 600);
+    }
     renderFlame(flame);
     postFlame(flame);
     navigator.vibrate?.(RARITY[FLAMES[type][1]][1] >= 3 ? [24, 32, 52, 36, 88] : [28, 36, 70]);
