@@ -523,51 +523,118 @@
   }
 
   // ---------- 極光火 ----------
+  // 真實的極光：下緣最亮、清楚；往上是一條條細細的垂直光芒，顏色由薄荷綠 → 青 → 紫逐漸淡去；
+  // 光幕的摺痕左右起伏，亮帶沿著光幕橫向流動，偶爾整片突然亮起來一陣（極光爆發）。
+  // 火的特性：光幕下緣有小火舌往上竄，頂端像火尖一樣閃動。
+  let auroraStripKey = '';
+  let auroraStrips = [];
+
+  /** 一條垂直的光芒貼圖（由下而上：亮色 → 主色 → 次色 → 透明）。 */
+  function makeAuroraStrip(bottom, middle, upper, top) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4;
+    canvas.height = 160;
+    const c = canvas.getContext('2d');
+    const gradient = c.createLinearGradient(0, 0, 0, 160);
+    gradient.addColorStop(0, rgba(top, 0));
+    gradient.addColorStop(0.16, rgba(top, 0.5));
+    gradient.addColorStop(0.4, rgba(upper, 0.62));
+    gradient.addColorStop(0.68, rgba(middle, 0.78));
+    gradient.addColorStop(0.9, rgba(bottom, 1));
+    gradient.addColorStop(0.95, rgba(mix(bottom, [255, 255, 255], 0.3), 0.95));
+    gradient.addColorStop(1, rgba(bottom, 0));
+    c.fillStyle = gradient;
+    c.fillRect(0, 0, 4, 160);
+    return canvas;
+  }
+
+  function ensureAuroraStrips(colors) {
+    if (auroraStripKey === spriteKey) return;
+    auroraStripKey = spriteKey;
+    // 由下而上：亮綠 → 主色 → 次色 → 暗色（極光頂端的紫）
+    const topViolet = mix(colors.dark, [255, 110, 210], 0.4);
+    // 極光最具代表性的綠：把主色往飽和的綠推一點
+    const vividGreen = mix(colors.primary, [60, 255, 150], 0.35);
+    auroraStrips = [
+      makeAuroraStrip(mix(colors.light, colors.primary, 0.6), vividGreen, mix(colors.secondary, colors.dark, 0.45), topViolet),
+      makeAuroraStrip(colors.primary, mix(colors.primary, colors.secondary, 0.5), colors.dark, topViolet),
+      makeAuroraStrip(mix(colors.light, colors.primary, 0.5), vividGreen, mix(colors.secondary, colors.dark, 0.4), topViolet)
+    ];
+  }
+
   function aurora(ctx, base, env, dt) {
-    const { cx, baseY, radius } = env;
-    const span = radius * 0.62;
-    const count = spawnCount(230, dt);
-    for (let i = 0; i < count; i += 1) {
-      const u = Math.random();
-      const x0 = cx - span + u * span * 2;
-      // 一道道亮帶沿著火幕橫向移動
-      const ray = 0.5 + 0.5 * Math.sin(u * 17 - env.seconds * 2.2) * Math.sin(u * 5.3 + env.seconds * 0.7);
-      if (Math.random() > 0.25 + ray * 0.75) continue;
-      const edge = Math.sin(u * Math.PI) ** 0.6;
-      emit({ kind: 'curtain', u, x: x0, y: baseY - rand(0, 0.06) * radius, x0, vx: 0, vy: -radius * rand(0.75, 1.05) * (0.7 + edge * 0.5), life: rand(0.75, 1.15) * (0.6 + edge * 0.5), size: rand(0.06, 0.09) * radius, stretch: 3.2, heatBias: 0, hueU: u });
-    }
-    return null;
-  }
+    const { cx, cy, baseY, radius } = env;
+    const t = env.seconds;
+    ensureAuroraStrips(env.colors);
+    // 每隔一陣子，一道爆發的亮光從一側掃到另一側
+    const surgeCycle = (t / 11) % 1;
+    const surgeX = cx - radius * 0.9 + surgeCycle * radius * 3.2;
+    const breathing = 0.82 + 0.18 * Math.sin(t * 0.9);
 
-  function stepCurtain(p, dt, env) {
-    p.age += dt;
-    const t = p.age / p.life;
-    if (t >= 1) return false;
-    const { radius } = env;
-    p.vy -= radius * 0.25 * dt;
-    p.y += p.vy * dt;
-    const height = Math.max(0, (env.baseY - p.y) / radius);
-    // 火幕的摺痕：隨高度與時間左右擺動
-    const fold = Math.sin(p.x0 * 0.045 + env.seconds * 1.1) * radius * 0.07 + Math.sin(height * 3.2 + env.seconds * 1.7 + p.u * 6) * radius * 0.055 * height;
-    const prevX = p.x;
-    p.x = p.x0 + fold;
-    p.vx = (p.x - prevX) / Math.max(dt, 0.001);
-    return true;
-  }
+    const curtains = [
+      { strip: 1, baseY: cy - radius * 0.02, height: 0.6, amp: 0.06, fold: 0.08, k: 4.1, speed: 0.35, alpha: 0.4, phase: 1.7 },
+      { strip: 2, baseY: cy + radius * 0.14, height: 0.7, amp: 0.07, fold: 0.1, k: 3.3, speed: -0.28, alpha: 0.46, phase: 4.2 },
+      { strip: 0, baseY: baseY - radius * 0.14, height: 0.82, amp: 0.08, fold: 0.12, k: 2.7, speed: 0.42, alpha: 0.62, phase: 0 }
+    ];
+    const edges = curtains.map(() => []);
+    const strips = 96;
+    const span = radius * 0.95;
 
-  function drawCurtain(ctx, base, p, t) {
-    // 顏色依火幕橫向位置漸變（兩端偏次色、中間偏亮色），越往上越淡
-    const across = Math.abs(p.hueU - 0.5) * 2;
-    const heat = Math.min(1, 0.12 + across * 0.55 + t * 0.35);
-    const sprite = sprites[Math.min(RAMP_STEPS - 1, Math.floor(heat * (RAMP_STEPS - 1)))];
-    const alpha = Math.min(1, t / 0.1) * (1 - t) ** 1.4 * 0.85;
-    const scale = base.a;
-    const k = p.stretch;
-    ctx.globalAlpha = alpha;
-    ctx.setTransform(scale, 0, 0, scale * k, base.e + scale * p.x, base.f + scale * p.y);
-    ctx.drawImage(sprite, -p.size, -p.size, p.size * 2, p.size * 2);
+    return {
+      before: (c) => {
+        curtains.forEach((curtain, index) => {
+          const sprite = auroraStrips[curtain.strip];
+          const width = ((span * 2) / strips) * 2.7;
+          for (let i = 0; i <= strips; i += 1) {
+            const u = i / strips;
+            const x0 = cx - span + u * span * 2;
+            // 摺痕：光幕在水平方向前後摺疊，摺在一起的地方自然比較亮
+            const x = x0 + Math.sin(u * curtain.k * 2.1 + t * curtain.speed * 1.3 + curtain.phase) * radius * curtain.fold;
+            const edgeY = curtain.baseY
+              + Math.sin(u * curtain.k + t * curtain.speed + curtain.phase) * radius * curtain.amp
+              + Math.sin(u * curtain.k * 2.7 - t * curtain.speed * 1.9) * radius * curtain.amp * 0.35;
+            // 一條條光芒的亮度：細紋 × 沿光幕流動的亮帶
+            const rays = 0.7 + 0.3 * Math.sin(u * 61 + t * 3.1 + curtain.phase) * Math.sin(u * 23 - t * 1.7);
+            const band = 0.5 + 0.5 * Math.sin(u * 7.5 - t * (1.1 + index * 0.3) + curtain.phase);
+            const surge = Math.exp(-(((x - surgeX) / (radius * 0.28)) ** 2));
+            const brightness = (0.3 + 0.7 * band ** 1.6) * (0.55 + 0.45 * rays) * breathing + surge * 0.55;
+            // 頂端像火尖一樣快速閃動
+            const flicker = 0.62 + 0.38 * Math.sin(u * 37 + t * 6.3 + index) * Math.sin(u * 13 - t * 4.1);
+            const height = radius * curtain.height * (0.55 + 0.45 * flicker) * (0.85 + 0.3 * band);
+            const edgeFade = Math.sin(u * Math.PI) ** 0.8;
+            c.globalAlpha = Math.min(1, curtain.alpha * brightness * edgeFade);
+            c.drawImage(sprite, x - width / 2, edgeY - height, width, height * 1.06);
+            edges[index].push([x, edgeY, brightness * edgeFade]);
+          }
+        });
+        // 光幕下緣那條最亮、最清楚的光邊
+        c.lineCap = 'round';
+        curtains.forEach((curtain, index) => {
+          const points = edges[index];
+          for (let i = 1; i < points.length; i += 1) {
+            const [x1, y1, b1] = points[i - 1];
+            const [x2, y2] = points[i];
+            c.globalAlpha = Math.min(0.6, 0.2 * b1 * curtain.alpha * 1.6);
+            c.strokeStyle = rgba(mix(env.colors.light, [255, 255, 255], 0.3), 1);
+            c.lineWidth = radius * 0.02;
+            c.beginPath();
+            c.moveTo(x1, y1);
+            c.lineTo(x2, y2);
+            c.stroke();
+          }
+        });
+        c.globalAlpha = 1;
+        // 下緣竄起的小火舌
+        const front = edges[2];
+        const count = spawnCount(110, dt, 'aurora-tongue');
+        for (let i = 0; i < count && front.length; i += 1) {
+          const [x, y, b] = front[Math.floor(Math.random() * front.length)];
+          if (Math.random() > 0.25 + 0.75 * Math.min(1, b)) continue;
+          emit({ x: x + rand(-0.01, 0.01) * radius, y, vx: 0, vy: -rand(0.15, 0.32) * radius, life: rand(0.3, 0.5), size: rand(0.03, 0.05) * radius, stretch: 2.6, alpha: 0.45, heatBias: 0.05, buoyancy: 0.6, turbulence: 0.2 });
+        }
+      }
+    };
   }
-
 
   // =====================================================================
   // 常見火
@@ -844,20 +911,107 @@
     }
   }
 
-  /** 潮汐火：整把火像潮水一樣慢慢漲高又退低，火浪從火底橫向推進，浪頭濺起火花。 */
+  /**
+   * 潮汐火：從側面看的一片火海。遠、中、近三層浪以不同速度推進，形成深度；
+   * 浪是真實海浪的形狀（浪峰尖、浪谷平），近處的浪頭會碎成浪花往前濺；
+   * 小火舌從海面往上舔；整片海面以 8 秒為一個週期漲潮、退潮。
+   */
   function tide(ctx, base, env, dt) {
-    const { cx, baseY, radius } = env;
-    const level = 0.5 + 0.5 * Math.sin((env.seconds / 7) * TAU);
-    const count = spawnCount(210, dt, 'wave');
-    for (let i = 0; i < count; i += 1) {
-      const u = rand(-0.36, 0.36);
-      const wave = 0.5 + 0.5 * Math.sin(u * 7 - env.seconds * 2.4);
-      if (Math.random() > 0.25 + wave * 0.75) continue;
-      const x = cx + u * radius;
-      emit({ x, y: baseY - rand(0, 0.04) * radius, vx: rand(-0.03, 0.03) * radius, vy: -(0.38 + 0.62 * wave) * (0.65 + 0.85 * level) * radius, life: rand(0.65, 0.95), size: rand(0.075, 0.11) * radius, stretch: 1.9, alpha: 0.36, heatBias: 0.04 });
-      if (wave > 0.95 && Math.random() < 0.04) burstSparks(env, x, baseY - radius * (0.2 + 0.3 * level), 2, { speed: [0.3, 0.6], spreadAngle: 0.3, gravity: 1.6, size: [0.012, 0.02], heatBias: 0.3 });
+    const { cx, cy, baseY, radius } = env;
+    const t = env.seconds;
+    const tideSwing = Math.sin((t / 8) * TAU); // -1 退潮 → 1 漲潮
+    const level = baseY - radius * (0.34 + 0.12 * tideSwing);
+    const layers = [
+      { offset: -0.15, amp: 0.04, length: 1.05, speed: 0.16, steep: 0.4, color: env.colors.secondary, alpha: 0.3, line: 0.007 },
+      { offset: -0.075, amp: 0.055, length: 0.78, speed: 0.26, steep: 0.5, color: env.colors.primary, alpha: 0.36, line: 0.009 },
+      { offset: 0, amp: 0.07 * (1 + 0.3 * Math.max(0, tideSwing)), length: 0.6, speed: 0.38, steep: 0.62, color: env.colors.light, alpha: 0.46, line: 0.012 }
+    ];
+
+    // 擺線（Gerstner）海浪：浪峰尖、浪谷平，朝右推進
+    function surface(layer, x0) {
+      const k = TAU / (layer.length * radius);
+      const phase = k * x0 - k * layer.speed * radius * t;
+      const amplitude = layer.amp * radius;
+      const steep = Math.min(0.95, layer.steep) / (k * amplitude);
+      return {
+        x: x0 - steep * amplitude * Math.sin(phase),
+        y: level + layer.offset * radius - amplitude * Math.cos(phase),
+        crest: (1 + Math.cos(phase)) / 2,
+        phase
+      };
     }
-    return { buoyancy: 0.9, turbulence: 0.55 };
+
+    const left = cx - radius * 1.05;
+    const right = cx + radius * 1.05;
+    const samples = layers.map((layer) => {
+      const points = [];
+      for (let x0 = left - radius * 0.1; x0 <= right + radius * 0.1; x0 += radius * 0.018) points.push(surface(layer, x0));
+      return points;
+    });
+
+    // 海面上舔起的小火舌：浪峰多、浪谷少
+    [1, 2].forEach((index) => {
+      const layer = layers[index];
+      const count = spawnCount(index === 2 ? 230 : 110, dt, `tide-tongue${index}`);
+      for (let i = 0; i < count; i += 1) {
+        const point = surface(layer, cx + rand(-0.95, 0.95) * radius);
+        if (Math.random() > 0.2 + 0.8 * point.crest ** 1.5) continue;
+        emit({ x: point.x, y: point.y + radius * 0.015, vx: radius * rand(0.02, 0.08), vy: -(0.14 + 0.42 * point.crest) * radius, life: rand(0.35, 0.65), size: rand(0.045, 0.075) * radius * (index === 2 ? 1 : 0.8), stretch: 2.1, alpha: index === 2 ? 0.5 : 0.34, heatBias: index === 2 ? 0.02 : 0.2, buoyancy: 0.9, turbulence: 0.4 });
+      }
+    });
+
+    // 近處浪頭碎成浪花，往浪的前進方向濺出再落下
+    const front = layers[2];
+    const k = TAU / (front.length * radius);
+    const shift = (k * front.speed * radius * t) / TAU;
+    for (let n = Math.floor((k * (cx - radius)) / TAU - shift) - 1; n <= Math.ceil((k * (cx + radius)) / TAU - shift) + 1; n += 1) {
+      const crestX0 = ((n + shift) * TAU) / k;
+      const crest = surface(front, crestX0);
+      if (Math.abs(crest.x - cx) > radius * 0.85) continue;
+      const sprays = spawnCount(16 * (0.7 + 0.3 * Math.max(0, tideSwing)), dt, `spray${((n % 8) + 8) % 8}`);
+      for (let i = 0; i < sprays; i += 1) {
+        emit({ kind: 'spark', x: crest.x + rand(-0.02, 0.03) * radius, y: crest.y - radius * 0.01, vx: rand(0.2, 0.5) * radius, vy: -rand(0.18, 0.42) * radius, life: rand(0.5, 0.85), size: rand(0.011, 0.02) * radius, gravity: 1.5, alpha: 0.9, heatBias: 0 });
+      }
+    }
+
+    return {
+      buoyancy: 0.9,
+      turbulence: 0.4,
+      before: (c) => {
+        samples.forEach((points, index) => {
+          const layer = layers[index];
+          const top = level + layer.offset * radius - layer.amp * radius;
+          // 每一層浪的本體：浪面最亮，往下漸暗
+          c.beginPath();
+          points.forEach((point, i) => (i ? c.lineTo(point.x, point.y) : c.moveTo(point.x, point.y)));
+          c.lineTo(right + radius * 0.1, cy + radius * 1.05);
+          c.lineTo(left - radius * 0.1, cy + radius * 1.05);
+          c.closePath();
+          // 火海：浪面那一層最亮、像在燃燒，往深處漸暗、透明
+          const gradient = c.createLinearGradient(0, top, 0, top + radius * 0.8);
+          gradient.addColorStop(0, rgba(mix(layer.color, [255, 255, 255], 0.12), layer.alpha));
+          gradient.addColorStop(0.1, rgba(layer.color, layer.alpha * 0.78));
+          gradient.addColorStop(0.32, rgba(mix(layer.color, env.colors.dark, 0.45), layer.alpha * 0.36));
+          gradient.addColorStop(1, rgba(env.colors.dark, 0));
+          c.fillStyle = gradient;
+          c.fill();
+          // 浪面那條亮線，浪峰處最亮
+          c.lineCap = 'round';
+          for (let i = 1; i < points.length; i += 1) {
+            const a = points[i - 1];
+            const b = points[i];
+            c.globalAlpha = 0.25 + 0.75 * a.crest ** 2;
+            c.strokeStyle = rgba(mix(env.colors.light, [255, 255, 255], index === 2 ? 0.55 : 0.2), 1);
+            c.lineWidth = radius * layer.line * (0.6 + 0.8 * a.crest);
+            c.beginPath();
+            c.moveTo(a.x, a.y);
+            c.lineTo(b.x, b.y);
+            c.stroke();
+          }
+          c.globalAlpha = 1;
+        });
+      }
+    };
   }
 
   // =====================================================================
@@ -1071,7 +1225,6 @@
       if (p.kind === 'petal') alive = stepPetal(p, dt, env);
       else if (p.kind === 'vortex') alive = stepVortex(p, dt, env);
       else if (p.kind === 'star') alive = stepStar(p, dt);
-      else if (p.kind === 'curtain') alive = stepCurtain(p, dt, env);
       else if (p.kind === 'spark') alive = stepSpark(p, dt, env);
       else if (p.kind === 'mote') alive = stepMote(p, dt, env);
       else if (p.kind === 'crystal') alive = stepCrystal(p, dt, env);
@@ -1082,8 +1235,7 @@
     // 1. 發光的火（疊加）
     for (const p of particles) {
       const t = p.age / p.life;
-      if (p.kind === 'curtain') drawCurtain(ctx, base, p, t);
-      else if (p.kind === 'fire' || p.kind === 'vortex' || p.kind === 'spark') drawSpriteParticle(ctx, base, p, t);
+      if (p.kind === 'fire' || p.kind === 'vortex' || p.kind === 'spark') drawSpriteParticle(ctx, base, p, t);
       else if (p.kind === 'prism') {
         const hue = ((((env.baseY - p.y) / (env.radius * 1.3)) * 0.85 + env.seconds * 0.12) % 1 + 1) % 1;
         drawSpriteParticle(ctx, base, p, t, rainbowSprites[Math.floor(hue * rainbowSprites.length) % rainbowSprites.length]);
