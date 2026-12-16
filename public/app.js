@@ -226,10 +226,20 @@ async function joinRoom(kind = 'open', { auto = false } = {}) {
   setJoinMessage(auto ? '正在自動連線…（伺服器剛喚醒時可能需要十幾秒）' : '正在連線…');
 
   try {
+    // 「一鍵換圖示」重新整理時，把原本的火帶回來。
+    let carriedFlame = null;
+    try {
+      carriedFlame = JSON.parse(sessionStorage.getItem('firePassCarryFlame') || 'null');
+      sessionStorage.removeItem('firePassCarryFlame');
+    } catch {
+      carriedFlame = null;
+    }
+    const joinBody = kind === 'open' ? { name, mode: 'open' } : { name, roomCode: requestedRoom };
+    if (carriedFlame && Array.isArray(carriedFlame.colors)) joinBody.flame = carriedFlame;
     const data = await api('/api/join', {
       method: 'POST',
       timeout: 45000,
-      body: JSON.stringify(kind === 'open' ? { name, mode: 'open' } : { name, roomCode: requestedRoom })
+      body: JSON.stringify(joinBody)
     });
 
     state.deviceName = name;

@@ -55,6 +55,24 @@
   const manifestLink = document.querySelector('link[rel="manifest"]');
   const originalFavicon = { href: faviconLink.getAttribute('href'), type: faviconLink.getAttribute('type') };
 
+  function readCookie(name) {
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  // 這次開啟時 manifest（主畫面圖示）用的是哪一個圖示。
+  const loadedKey = readCookie(COOKIE_NAME) || DEFAULT_COLORS.map((color) => color.slice(1)).join('-');
+  const APPLIED_FLAG = 'firePassIconApplied';
+  const CARRY_FLAME = 'firePassCarryFlame';
+  let installable = Boolean(window.firePassInstall?.available());
+  let lastFlame = null;
+  let justApplied = false;
+  try {
+    justApplied = sessionStorage.getItem(APPLIED_FLAG) === '1';
+    sessionStorage.removeItem(APPLIED_FLAG);
+  } catch {
+    justApplied = false;
+  }
   let flameColors = null; // 伺服器上的火焰顏色
   let isFusion = false; // 融合火：分頁圖示也會在正／逆反之間循環
   let shownColors = null; // 套用畫面濾鏡後、實際看到的顏色
@@ -196,7 +214,12 @@
       appleIconLink.href = iconUrl(colors, 180);
       // cookie 讓伺服器的 /manifest.webmanifest 在下次開啟時就直接回傳選好的圖示。
       document.cookie = `${COOKIE_NAME}=${key}; Max-Age=31536000; Path=/; SameSite=Lax`;
-      if (manifestLink && appliedKey !== key) manifestLink.href = `/manifest.webmanifest?c=${key}`;
+      if (manifestLink) {
+        // 已安裝的 App 要用固定的 manifest 網址，Chrome 才會把它當成同一個 App 來更新圖示；
+        // 還沒安裝時才直接帶入顏色，讓「安裝」立刻使用目前的火。
+        const href = installable ? `/manifest.webmanifest?c=${key}` : '/manifest.webmanifest';
+        if (manifestLink.getAttribute('href') !== href) manifestLink.setAttribute('href', href);
+      }
       appliedKey = key;
       updatePickerButton();
     }, 250);
@@ -345,7 +368,8 @@
     <div class="icon-apply">
       <p id="iconApplyText"></p>
       <div class="button-row">
-        <button id="iconInstallButton" class="primary-button" type="button" hidden>安裝到主畫面</button>
+        <button id="iconInstallButton" class="primary-button" type="button" hidden>一鍵安裝（使用這個圖示）</button>
+        <button id="iconApplyButton" class="primary-button" type="button" hidden>一鍵換成這個圖示</button>
         <a id="iconDownloadLink" class="secondary-button" download="傳火圖示.png" target="_blank" rel="noopener">下載圖示圖片</a>
       </div>
     </div>
@@ -357,6 +381,7 @@
   const previewNote = dialog.querySelector('#iconPreviewNote');
   const applyText = dialog.querySelector('#iconApplyText');
   const installButton = dialog.querySelector('#iconInstallButton');
+  const applyButton = dialog.querySelector('#iconApplyButton');
   const downloadLink = dialog.querySelector('#iconDownloadLink');
 
   function updatePickerButton() {
@@ -365,43 +390,63 @@
     if (img.getAttribute('src') !== url) img.src = url;
   }
 
+  const canAutoUpdate = !isIos; // Android／電腦的 Chrome 會依 manifest 更新已安裝 App 的圖示
+
+  function currentKey() {
+    return colorsKey(effectiveColors());
+  }
+
   function applyInstructions() {
-    if (isStandalone) {
-      return isAndroid
-        ? '已套用。主畫面圖示是安裝時決定的：Chrome 之後可能會詢問是否更新圖示；若沒有，請在 Chrome 開啟網站，移除舊 App 後重新安裝。'
-        : '已套用。主畫面圖示是安裝時決定的：請用 Safari 開啟網站，長按舊圖示選「移除 App」，再重新「加入主畫面」。';
-    }
     if (isIos) {
-      return '已套用。點 Safari 的分享按鈕 → 「加入主畫面」，就會使用這個圖示。如果之前加過，先長按舊圖示移除，再重新加入。';
+      return 'iPhone 不允許網頁更換已安裝 App 的圖示，只能手動：長按舊圖示選「移除 App」，再用 Safari 打開網站 → 分享 → 「加入主畫面」，就會是這個圖示。';
     }
-    if (window.firePassInstall?.available()) {
-      return '已套用。按下「安裝到主畫面」，就會使用這個圖示。';
+    if (installable) {
+      return '還沒安裝：按「一鍵安裝」，裝好的 App 圖示就是這把火。';
     }
-    return '已套用。用瀏覽器選單的「安裝應用程式」或「加到主畫面」，就會使用這個圖示；如果之前裝過，請先移除再重新安裝。';
+    if (!isStandalone) {
+      return '如果已經安裝傳火 App，請從主畫面打開 App，再按「換圖示」→「一鍵換成這個圖示」。';
+    }
+    if (currentKey() === loadedKey) {
+      return '這個圖示已經交給系統了。Chrome 會自動換上（可能先跳出視窗請你確認）；通常在關閉 App 後生效，有些手機要等充電並連上 Wi-Fi 時才會換。';
+    }
+    return '按一下就把新圖示交給系統：App 會重新整理（火焰會保留），之後由 Chrome 換上新圖示，可能會先請你確認。';
   }
 
   function refreshDialog() {
     const colors = effectiveColors();
     previewImage.src = iconUrl(colors, 256);
     previewName.textContent = effectiveName();
+    installButton.hidden = true;
+    applyButton.hidden = true;
     if (!flameColors) {
       previewNote.textContent = '先在中央點火區點出火焰，圖示就會變成你的火。';
       applyText.textContent = '目前使用預設圖示。點出火焰後再回來這裡套用。';
-      installButton.hidden = true;
     } else {
       previewNote.textContent = '圖示和你目前的火焰一模一樣，換火時也會跟著改變。';
       applyText.textContent = applyInstructions();
-      installButton.hidden = isStandalone || !window.firePassInstall?.available();
+      installButton.hidden = !installable || isStandalone;
+      applyButton.hidden = !(canAutoUpdate && isStandalone && !installable) || currentKey() === loadedKey;
     }
     downloadLink.href = iconUrl(colors, 512);
   }
 
-  pickerButton.addEventListener('click', () => {
-    recolor();
-    refreshDialog();
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
-  });
+  /** 一鍵套用：存好圖示與目前的火，重新整理讓 Chrome 讀到新的 manifest 圖示。 */
+  function applyToInstalledApp() {
+    applyInstallIcons();
+    const key = currentKey();
+    document.cookie = `${COOKIE_NAME}=${key}; Max-Age=31536000; Path=/; SameSite=Lax`;
+    try {
+      sessionStorage.setItem(APPLIED_FLAG, '1');
+      if (lastFlame) sessionStorage.setItem(CARRY_FLAME, JSON.stringify(lastFlame));
+    } catch {
+      // 無法暫存時仍然重新整理；火焰可能需要重新點燃。
+    }
+    applyButton.disabled = true;
+    applyButton.textContent = '套用中…';
+    window.setTimeout(() => window.location.reload(), 250);
+  }
+
+  pickerButton.addEventListener('click', openDialog);
   dialog.querySelector('.dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close();
@@ -410,12 +455,24 @@
     await window.firePassInstall?.prompt();
     refreshDialog();
   });
+  applyButton.addEventListener('click', applyToInstalledApp);
   window.addEventListener('firepass:installable', () => {
+    installable = true;
+    applyInstallIcons();
     if (dialog.open) refreshDialog();
   });
 
+  function openDialog() {
+    recolor();
+    refreshDialog();
+    if (dialog.open) return;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+
   // ---------- 與遊戲同步 ----------
   function applyFlame(flame) {
+    lastFlame = flame && typeof flame === 'object' ? flame : null;
     const next = normalizeColors(flame?.colors);
     const changed = colorsKey(next || []) !== colorsKey(flameColors || []);
     flameColors = next;
@@ -445,4 +502,20 @@
 
   recolor();
   updatePickerButton();
+
+  // 一鍵套用後重新整理回來：告訴使用者接下來由系統完成。
+  if (justApplied) {
+    const showApplied = () => {
+      openDialog();
+      applyText.textContent = '新圖示已交給系統 ✓ Chrome 會自動換上（可能先跳出視窗請你確認）；通常在關閉 App 後生效，有些手機要等充電並連上 Wi-Fi 時才會換。';
+    };
+    let shown = false;
+    const once = () => {
+      if (shown) return;
+      shown = true;
+      window.setTimeout(showApplied, 1600);
+    };
+    window.addEventListener('firepass:flame', once, { once: true });
+    window.setTimeout(once, 5000);
+  }
 })();
