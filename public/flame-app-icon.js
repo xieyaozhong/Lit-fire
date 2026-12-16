@@ -56,6 +56,7 @@
   const originalFavicon = { href: faviconLink.getAttribute('href'), type: faviconLink.getAttribute('type') };
 
   let flameColors = null; // 伺服器上的火焰顏色
+  let isFusion = false; // 融合火：分頁圖示也會在正／逆反之間循環
   let shownColors = null; // 套用畫面濾鏡後、實際看到的顏色
   let appliedKey = '';
   let recolorTimers = [];
@@ -253,7 +254,14 @@
       setFavicon(originalFavicon.href || '/icon.svg', originalFavicon.type);
       return;
     }
-    drawFavicon(effectiveColors(), performance.now());
+    const now = performance.now();
+    let colors = effectiveColors();
+    const cycleApi = window.firePassFusionCycle;
+    if (isFusion && cycleApi && !reduceMotion) {
+      const t = cycleApi.phase(now);
+      colors = [colors[0], cycleApi.blendHex(colors[1], colors[2], t), cycleApi.blendHex(colors[2], colors[1], t), colors[3]];
+    }
+    drawFavicon(colors, now);
     try {
       setFavicon(canvas.toDataURL('image/png'), 'image/png');
     } catch {
@@ -411,6 +419,7 @@
     const next = normalizeColors(flame?.colors);
     const changed = colorsKey(next || []) !== colorsKey(flameColors || []);
     flameColors = next;
+    isFusion = Boolean(next && Array.isArray(flame?.fusion?.parts) && flame.fusion.parts.length >= 2);
     if (changed) {
       if (!next) recolor();
       else scheduleRecolor();
