@@ -912,97 +912,159 @@
   }
 
   /**
-   * 潮汐火：從側面看的一片火海。遠、中、近三層浪以不同速度推進，形成深度；
-   * 浪是真實海浪的形狀（浪峰尖、浪谷平），近處的浪頭會碎成浪花往前濺；
-   * 小火舌從海面往上舔；整片海面以 8 秒為一個週期漲潮、退潮。
+   * 潮汐火：「懂得湧向前方，也懂得退回內心休息」。從側面看的一片火海：
+   * - 漲潮時浪變快變高、火舌竄高、浪頭碎成浪花；退潮時海面平靜下來，只剩溫柔的火光在休息。
+   * - 海本身就是火：浪面下是一層發光的火帶，浪裡有緩緩流動的火流，越深越暗、越透明。
+   * - 好幾道不同波長的浪疊在一起，浪峰有大有小、一組一組地湧來。
+   * - 牽動潮汐的月亮在天上發著微光，海面映出一道閃爍的月光火路。
    */
   function tide(ctx, base, env, dt) {
     const { cx, cy, baseY, radius } = env;
     const t = env.seconds;
-    const tideSwing = Math.sin((t / 8) * TAU); // -1 退潮 → 1 漲潮
-    const level = baseY - radius * (0.34 + 0.12 * tideSwing);
-    const layers = [
-      { offset: -0.15, amp: 0.04, length: 1.05, speed: 0.16, steep: 0.4, color: env.colors.secondary, alpha: 0.3, line: 0.007 },
-      { offset: -0.075, amp: 0.055, length: 0.78, speed: 0.26, steep: 0.5, color: env.colors.primary, alpha: 0.36, line: 0.009 },
-      { offset: 0, amp: 0.07 * (1 + 0.3 * Math.max(0, tideSwing)), length: 0.6, speed: 0.38, steep: 0.62, color: env.colors.light, alpha: 0.46, line: 0.012 }
-    ];
+    const swing = Math.sin((t / 10) * TAU); // -1 退潮（休息）→ 1 漲潮（湧向前方）
+    const flood = Math.max(0, swing);
+    const calm = Math.max(0, -swing);
+    const level = baseY - radius * (0.36 + 0.13 * swing);
+    const pace = 0.55 + 0.75 * (0.5 + 0.5 * swing); // 浪的速度：退潮慢、漲潮快
 
-    // 擺線（Gerstner）海浪：浪峰尖、浪谷平，朝右推進
-    function surface(layer, x0) {
-      const k = TAU / (layer.length * radius);
-      const phase = k * x0 - k * layer.speed * radius * t;
-      const amplitude = layer.amp * radius;
-      const steep = Math.min(0.95, layer.steep) / (k * amplitude);
-      return {
-        x: x0 - steep * amplitude * Math.sin(phase),
-        y: level + layer.offset * radius - amplitude * Math.cos(phase),
-        crest: (1 + Math.cos(phase)) / 2,
-        phase
-      };
+    // 每一層由幾道不同波長的浪疊成（波長、振幅都以半徑為單位）
+    const layers = [
+      { offset: -0.17, color: env.colors.secondary, alpha: 0.26, waves: [[1.3, 0.028, 0.14], [0.62, 0.014, 0.21]] },
+      { offset: -0.085, color: env.colors.primary, alpha: 0.32, waves: [[0.95, 0.038, 0.22], [0.47, 0.016, 0.31]] },
+      { offset: 0, color: env.colors.light, alpha: 0.42, waves: [[0.78, 0.05 * (0.75 + 0.6 * flood), 0.3], [0.41, 0.022 * (0.8 + 0.5 * flood), 0.42], [0.23, 0.009, 0.55]] }
+    ];
+    if (!typeState.shift) typeState.shift = layers.map((layer) => layer.waves.map(() => 0));
+    layers.forEach((layer, li) => layer.waves.forEach((wave, wi) => { typeState.shift[li][wi] += wave[2] * pace * dt; }));
+
+    // 擺線（Gerstner）海浪疊加：浪峰尖、浪谷平
+    function surface(li, x0) {
+      const layer = layers[li];
+      let x = x0;
+      let y = level + layer.offset * radius;
+      let crest = 0;
+      let weight = 0;
+      layer.waves.forEach(([length, amp, , steep = 0.55], wi) => {
+        const k = TAU / (length * radius);
+        const phase = k * (x0 - typeState.shift[li][wi] * radius);
+        const amplitude = amp * radius;
+        x -= (steep / k) * Math.sin(phase) * Math.min(1, amplitude * k * 1.6);
+        y -= amplitude * Math.cos(phase);
+        crest += ((1 + Math.cos(phase)) / 2) * amp;
+        weight += amp;
+      });
+      return { x, y, crest: crest / weight };
     }
 
-    const left = cx - radius * 1.05;
-    const right = cx + radius * 1.05;
-    const samples = layers.map((layer) => {
+    const left = cx - radius * 1.1;
+    const right = cx + radius * 1.1;
+    const samples = layers.map((layer, li) => {
       const points = [];
-      for (let x0 = left - radius * 0.1; x0 <= right + radius * 0.1; x0 += radius * 0.018) points.push(surface(layer, x0));
+      for (let x0 = left; x0 <= right; x0 += radius * 0.016) points.push(surface(li, x0));
       return points;
     });
 
-    // 海面上舔起的小火舌：浪峰多、浪谷少
-    [1, 2].forEach((index) => {
-      const layer = layers[index];
-      const count = spawnCount(index === 2 ? 230 : 110, dt, `tide-tongue${index}`);
+    // 海面上燃起的火舌：漲潮旺、退潮弱，浪峰多、浪谷少
+    [1, 2].forEach((li) => {
+      const count = spawnCount((li === 2 ? 110 : 50) + (li === 2 ? 220 : 80) * flood, dt, `tide-tongue${li}`);
       for (let i = 0; i < count; i += 1) {
-        const point = surface(layer, cx + rand(-0.95, 0.95) * radius);
-        if (Math.random() > 0.2 + 0.8 * point.crest ** 1.5) continue;
-        emit({ x: point.x, y: point.y + radius * 0.015, vx: radius * rand(0.02, 0.08), vy: -(0.14 + 0.42 * point.crest) * radius, life: rand(0.35, 0.65), size: rand(0.045, 0.075) * radius * (index === 2 ? 1 : 0.8), stretch: 2.1, alpha: index === 2 ? 0.5 : 0.34, heatBias: index === 2 ? 0.02 : 0.2, buoyancy: 0.9, turbulence: 0.4 });
+        const point = surface(li, cx + rand(-1, 1) * radius);
+        if (Math.random() > 0.15 + 0.85 * point.crest ** 1.6) continue;
+        emit({ x: point.x, y: point.y + radius * 0.015, vx: radius * rand(0.02, 0.1) * pace, vy: -(0.1 + (0.22 + 0.4 * flood) * point.crest) * radius, life: rand(0.35, 0.65), size: rand(0.045, 0.08) * radius * (li === 2 ? 1 : 0.8), stretch: 2.1, alpha: li === 2 ? 0.5 : 0.32, heatBias: li === 2 ? 0.02 : 0.2, buoyancy: 0.9, turbulence: 0.4 });
       }
     });
 
-    // 近處浪頭碎成浪花，往浪的前進方向濺出再落下
-    const front = layers[2];
-    const k = TAU / (front.length * radius);
-    const shift = (k * front.speed * radius * t) / TAU;
-    for (let n = Math.floor((k * (cx - radius)) / TAU - shift) - 1; n <= Math.ceil((k * (cx + radius)) / TAU - shift) + 1; n += 1) {
-      const crestX0 = ((n + shift) * TAU) / k;
-      const crest = surface(front, crestX0);
-      if (Math.abs(crest.x - cx) > radius * 0.85) continue;
-      const sprays = spawnCount(16 * (0.7 + 0.3 * Math.max(0, tideSwing)), dt, `spray${((n % 8) + 8) % 8}`);
-      for (let i = 0; i < sprays; i += 1) {
-        emit({ kind: 'spark', x: crest.x + rand(-0.02, 0.03) * radius, y: crest.y - radius * 0.01, vx: rand(0.2, 0.5) * radius, vy: -rand(0.18, 0.42) * radius, life: rand(0.5, 0.85), size: rand(0.011, 0.02) * radius, gravity: 1.5, alpha: 0.9, heatBias: 0 });
+    // 漲潮時，近處最高的浪頭碎成浪花往前濺
+    if (flood > 0.15) {
+      const front = samples[2];
+      for (let i = 2; i < front.length - 2; i += 1) {
+        const point = front[i];
+        const isPeak = point.y < front[i - 1].y && point.y <= front[i + 1].y && point.crest > 0.82;
+        if (!isPeak || Math.abs(point.x - cx) > radius * 0.85) continue;
+        const sprays = spawnCount(20 * flood, dt, `spray${i % 12}`);
+        for (let j = 0; j < sprays; j += 1) {
+          emit({ kind: 'spark', x: point.x + rand(-0.02, 0.03) * radius, y: point.y - radius * 0.01, vx: rand(0.2, 0.5) * radius * pace, vy: -rand(0.2, 0.45) * radius * (0.6 + flood), life: rand(0.5, 0.85), size: rand(0.011, 0.02) * radius, gravity: 1.5, alpha: 0.9, heatBias: 0 });
+        }
       }
+    }
+
+    // 月光火路：月亮正下方的海面上閃爍的小火光
+    const moonX = cx + radius * 0.28;
+    const glitter = spawnCount(26 + 20 * calm, dt, 'glitter');
+    for (let i = 0; i < glitter; i += 1) {
+      const x0 = moonX + rand(-0.12, 0.12) * radius * (1 + Math.random());
+      const point = surface(2, x0);
+      const depth = rand(0, 0.22) * radius;
+      emit({ kind: 'spark', x: point.x + rand(-0.03, 0.03) * radius, y: point.y + depth, vx: rand(-0.02, 0.02) * radius, vy: 0, life: rand(0.18, 0.45), size: rand(0.012, 0.022) * radius * (1 - depth / (radius * 0.3)), gravity: 0, alpha: 1, heatBias: 0 });
     }
 
     return {
       buoyancy: 0.9,
       turbulence: 0.4,
       before: (c) => {
-        samples.forEach((points, index) => {
-          const layer = layers[index];
-          const top = level + layer.offset * radius - layer.amp * radius;
-          // 每一層浪的本體：浪面最亮，往下漸暗
-          c.beginPath();
-          points.forEach((point, i) => (i ? c.lineTo(point.x, point.y) : c.moveTo(point.x, point.y)));
-          c.lineTo(right + radius * 0.1, cy + radius * 1.05);
-          c.lineTo(left - radius * 0.1, cy + radius * 1.05);
-          c.closePath();
-          // 火海：浪面那一層最亮、像在燃燒，往深處漸暗、透明
-          const gradient = c.createLinearGradient(0, top, 0, top + radius * 0.8);
-          gradient.addColorStop(0, rgba(mix(layer.color, [255, 255, 255], 0.12), layer.alpha));
-          gradient.addColorStop(0.1, rgba(layer.color, layer.alpha * 0.78));
-          gradient.addColorStop(0.32, rgba(mix(layer.color, env.colors.dark, 0.45), layer.alpha * 0.36));
+        // 天上牽動潮汐的月亮：一團柔和的光
+        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.32, env.colors.light, 0.12 + 0.08 * calm);
+        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.1, mix(env.colors.light, [255, 255, 255], 0.6), 0.32 + 0.1 * calm);
+
+        samples.forEach((points, li) => {
+          const layer = layers[li];
+          const top = level + layer.offset * radius - radius * 0.06;
+          const surface = new Path2D();
+          points.forEach((point, i) => (i ? surface.lineTo(point.x, point.y) : surface.moveTo(point.x, point.y)));
+          const sea = new Path2D(surface);
+          sea.lineTo(right, cy + radius * 1.1);
+          sea.lineTo(left, cy + radius * 1.1);
+          sea.closePath();
+
+          // 海的本體：浪面最亮，往深處漸暗、透明
+          const gradient = c.createLinearGradient(0, top, 0, top + radius * 0.85);
+          gradient.addColorStop(0, rgba(mix(layer.color, [255, 255, 255], 0.1), layer.alpha * 0.85));
+          gradient.addColorStop(0.08, rgba(layer.color, layer.alpha * 0.5));
+          gradient.addColorStop(0.3, rgba(mix(layer.color, env.colors.dark, 0.55), layer.alpha * 0.2));
           gradient.addColorStop(1, rgba(env.colors.dark, 0));
           c.fillStyle = gradient;
-          c.fill();
-          // 浪面那條亮線，浪峰處最亮
+          c.fill(sea);
+
+          // 浪裡緩緩流動的火流（只畫在海的範圍內）
+          c.save();
+          c.clip(sea);
           c.lineCap = 'round';
+          const bands = li === 2 ? 3 : 1;
+          for (let band = 0; band < bands; band += 1) {
+            const depth = radius * (0.07 + band * 0.09);
+            const drift = t * (0.12 + band * 0.05) * pace;
+            for (let i = 1; i < points.length; i += 1) {
+              const a = points[i - 1];
+              const b = points[i];
+              // 火流斷斷續續、往前漂，像海裡的暗流而不是一條條橫線
+              const presence = Math.max(0, Math.sin(a.x / radius * (2.2 + band * 0.7) - drift * TAU + band * 2.1)) ** 2;
+              if (presence < 0.05) continue;
+              const wobble = (x) => Math.sin(x / radius * (5 + band * 2) - t * (0.8 + band * 0.35) * pace + band * 1.7) * radius * 0.025;
+              c.globalAlpha = (li === 2 ? 0.16 : 0.1) * presence * (1 - band * 0.2);
+              c.strokeStyle = rgba(li === 2 ? env.colors.primary : env.colors.secondary, 1);
+              c.lineWidth = radius * (0.05 - band * 0.008);
+              c.beginPath();
+              c.moveTo(a.x, a.y + depth + wobble(a.x));
+              c.lineTo(b.x, b.y + depth + wobble(b.x));
+              c.stroke();
+            }
+          }
+          c.restore();
+
+          // 浪面發光的火帶：寬而柔的光，加上浪峰處最亮的細亮線
+          c.lineCap = 'round';
+          c.lineJoin = 'round';
+          c.globalAlpha = li === 2 ? 0.22 : 0.12;
+          c.strokeStyle = rgba(layer.color, 1);
+          c.lineWidth = radius * (li === 2 ? 0.09 : 0.06);
+          c.stroke(surface);
           for (let i = 1; i < points.length; i += 1) {
             const a = points[i - 1];
             const b = points[i];
-            c.globalAlpha = 0.25 + 0.75 * a.crest ** 2;
-            c.strokeStyle = rgba(mix(env.colors.light, [255, 255, 255], index === 2 ? 0.55 : 0.2), 1);
-            c.lineWidth = radius * layer.line * (0.6 + 0.8 * a.crest);
+            const glow = a.crest ** 2.2;
+            if (glow < 0.08) continue;
+            c.globalAlpha = glow * (li === 2 ? 0.85 : 0.4);
+            c.strokeStyle = rgba(mix(env.colors.light, [255, 255, 255], li === 2 ? 0.5 : 0.15), 1);
+            c.lineWidth = radius * (li === 2 ? 0.014 : 0.008) * (0.5 + glow);
             c.beginPath();
             c.moveTo(a.x, a.y);
             c.lineTo(b.x, b.y);

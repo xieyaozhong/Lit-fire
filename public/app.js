@@ -1232,7 +1232,10 @@ async function checkForUpdate(force = false) {
     update.loadedVersion = version;
     return;
   }
-  if (version !== update.loadedVersion) applyUpdate();
+  if (version !== update.loadedVersion) {
+    update.button?.classList.add('has-update');
+    applyUpdate();
+  }
 }
 
 /** 不在點火、碰撞配對或對話框開著的時候才更新，避免打斷正在做的事。 */
@@ -1282,21 +1285,91 @@ function initAutoUpdate() {
   setInterval(() => checkForUpdate(true), UPDATE_CHECK_MS);
   checkForUpdate(true);
 
-  let updated = false;
+  initUpdateButton();
+
+  let updated = '';
+  let updatedVersion = '';
   try {
-    updated = sessionStorage.getItem('firePassUpdated') === '1';
+    updated = sessionStorage.getItem('firePassUpdated') || '';
+    updatedVersion = sessionStorage.getItem('firePassUpdatedVersion') || '';
     sessionStorage.removeItem('firePassUpdated');
+    sessionStorage.removeItem('firePassUpdatedVersion');
   } catch {
-    updated = false;
+    updated = '';
   }
   if (updated) {
+    const message = updated === 'manual'
+      ? `已更新到最新版本 ✓${updatedVersion ? `（版本 ${updatedVersion.slice(0, 6)}）` : ''}`
+      : '已自動更新到最新版本 ✓';
     // 等自動重新連線的提示過去後再顯示，並停留久一點。
     setTimeout(() => {
-      showToast('已自動更新到最新版本 ✓');
+      showToast(message);
       clearTimeout(state.toastTimer);
       state.toastTimer = setTimeout(() => elements.toast.classList.remove('show'), 4500);
     }, 2600);
   }
+}
+
+// ---------- 「更新到最新版本」按鈕 ----------
+function initUpdateButton() {
+  const help = elements.helpButton;
+  if (!help?.parentElement || document.getElementById('updateButton')) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    .update-button { position: relative; font-size: 1.15rem; }
+    .update-button.spinning { animation: update-spin .8s linear infinite; }
+    .update-button.has-update::after {
+      content: ''; position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%;
+      background: #ff7a59; box-shadow: 0 0 8px #ff7a59;
+    }
+    @keyframes update-spin { to { transform: rotate(360deg); } }
+  `;
+  document.head.appendChild(style);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'updateButton';
+  button.className = 'icon-button update-button';
+  button.setAttribute('aria-label', '更新到最新版本');
+  button.title = '更新到最新版本';
+  button.textContent = '↻';
+  help.parentElement.insertBefore(button, help);
+  button.addEventListener('click', () => forceUpdate(button));
+  update.button = button;
+}
+
+/** 手動更新：清掉所有快取與離線服務，保留火焰後重新載入，保證拿到伺服器上的最新版本。 */
+async function forceUpdate(button) {
+  if (update.applying) return;
+  button.classList.add('spinning');
+  button.disabled = true;
+  const version = await fetchClientVersion();
+  if (!version) {
+    button.classList.remove('spinning');
+    button.disabled = false;
+    showToast('目前連不到伺服器，請連上網路後再試一次');
+    return;
+  }
+  update.applying = true;
+  try {
+    if (state.flame) sessionStorage.setItem('firePassCarryFlame', JSON.stringify(state.flame));
+    sessionStorage.setItem('firePassUpdated', 'manual');
+    sessionStorage.setItem('firePassUpdatedVersion', version);
+  } catch {
+    // 無法暫存時仍然更新。
+  }
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((key) => caches.delete(key)));
+  } catch {
+    // 沒有快取可清也沒關係。
+  }
+  try {
+    const registrations = (await navigator.serviceWorker?.getRegistrations()) || [];
+    await Promise.all(registrations.map((registration) => registration.unregister()));
+  } catch {
+    // 重新載入後會再註冊。
+  }
+  window.location.reload();
 }
 
 /** 一次點擊完成：連線＋要求動作感測權限（iPhone 必須在點擊當下要求）。 */
