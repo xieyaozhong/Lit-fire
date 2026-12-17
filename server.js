@@ -20,8 +20,15 @@ const RARITY_RANK = {
   rainbow: 2, frost: 2, thunder: 2, tide: 2,
   heart: 3, echo: 3, 'blue-party': 3, dawn: 3,
   dark: 4, 'pure-spark': 4,
-  moon: 2, phoenix: 2, sakura: 3, galaxy: 3, aurora: 4
+  moon: 2, phoenix: 2, sakura: 3, galaxy: 3, aurora: 4,
+  flint: 4
 };
+// 燧火：兩支都還沒有火的手機，在幾秒內連續碰兩下（像敲燧石一樣）一起擦出的火。
+const KINDLE_WINDOW_MS = 6000;
+const KINDLE_MIN_GAP_MS = 450; // 太快的第二下是同一次碰撞的餘震
+const FLINT_COLORS = ['#fffbe8', '#ffd27a', '#ff7a3d', '#46546e'];
+// 和前端 flame-variant-system.js 的燧火變體一致（名稱後綴＝變體）
+const FLINT_VARIANTS = [['火鐮', 0.2], ['火絨', 0.1], ['異界', 0.06]];
 const ONLINE_MS = 8000;
 // 開放模式：不需要房間代碼，所有手機都在同一個空間自動配對。
 // 代碼含 O，一般房間代碼不會使用 O，因此不會衝突。
@@ -114,7 +121,20 @@ function sanitizeName(value) {
   return name || '旅人';
 }
 
-function validFlame(flame) {
+/** 融合火的資料：素材名稱、兩把原本的火（素材），以及這支手機自己帶來的是哪一把（home）。 */
+function validFusion(fusion, allowMaterials) {
+  const result = { parts: fusion.parts.map((part) => String(part).slice(0, 12)).filter(Boolean).slice(0, FUSION_MAX_PARTS) };
+  if (allowMaterials && Array.isArray(fusion.materials) && fusion.materials.length === 2) {
+    const materials = fusion.materials.map((item) => validFlame(item, false)).filter(Boolean);
+    if (materials.length === 2) {
+      result.materials = materials;
+      if (fusion.home === 0 || fusion.home === 1) result.home = fusion.home;
+    }
+  }
+  return result;
+}
+
+function validFlame(flame, allowMaterials = true) {
   if (!flame || typeof flame !== 'object') return null;
   const colors = Array.isArray(flame.colors)
     ? flame.colors.filter((item) => /^#[0-9a-f]{6}$/i.test(String(item))).slice(0, 4)
@@ -133,9 +153,7 @@ function validFlame(flame) {
       : [],
     bornAt: Number.isFinite(Number(flame.bornAt)) ? Number(flame.bornAt) : Date.now(),
     origin: String(flame.origin || '').slice(0, 30),
-    ...(Array.isArray(flame.fusion?.parts)
-      ? { fusion: { parts: flame.fusion.parts.map((part) => String(part).slice(0, 12)).filter(Boolean).slice(0, FUSION_MAX_PARTS) } }
-      : {})
+    ...(Array.isArray(flame.fusion?.parts) ? { fusion: validFusion(flame.fusion, allowMaterials) } : {})
   };
 }
 
@@ -184,18 +202,35 @@ function sameFlame(a, b) {
 }
 
 /** 依照「誰有火」自動決定傳火方向；兩邊都有火時才看手動選的角色。 */
+/** 有兩把素材、可以拆回原本的火的融合火（舊版融合火沒有素材紀錄，視為一般的火）。 */
+function isFusion(flame) {
+  return Array.isArray(flame?.fusion?.materials) && flame.fusion.materials.length === 2;
+}
+
 function resolveRoles(a, b) {
   const aHas = Boolean(a.flame);
   const bHas = Boolean(b.flame);
-  if (!aHas && !bHas) return { reason: 'no-flame' };
+  // 兩邊都沒有火：可以配對，連續碰兩下就一起擦出燧火
+  if (!aHas && !bHas) return { kindle: true };
   if (aHas && !bHas) return { source: a, receiver: b };
   if (bHas && !aHas) return { source: b, receiver: a };
-  if (sameFlame(a.flame, b.flame)) return { reason: 'same-flame' };
-  // 兩邊都有火：預設融合成同一把新火；只有手動按「我要接火」的一方會直接接收對方的火。
+  const aFused = isFusion(a.flame);
+  const bFused = isFusion(b.flame);
+  if (!aFused && !bFused && sameFlame(a.flame, b.flame)) return { reason: 'same-flame' };
+  // 兩邊都有火：只有手動按「我要接火」的一方會直接接收對方的火。
   const aTakes = a.intentManual && a.intent === 'receive';
   const bTakes = b.intentManual && b.intent === 'receive';
   if (aTakes && !bTakes) return { source: b, receiver: a };
   if (bTakes && !aTakes) return { source: a, receiver: b };
+  // 兩把融合火：各自變回原本的火
+  if (aFused && bFused) return { split: true };
+  // 一把融合火＋一把一般的火：換掉融合火的一個素材，生成新的融合火給雙方
+  if (aFused || bFused) {
+    const holder = aFused ? a : b;
+    const other = aFused ? b : a;
+    if (holder.flame.fusion.materials.some((item) => sameFlame(item, other.flame))) return { reason: 'in-fusion' };
+    return { swap: { holder, other } };
+  }
   return { fuse: true };
 }
 
@@ -241,15 +276,149 @@ function fuseFlame(first, second) {
     rhythm: [...(major.rhythm || []).slice(0, 6), ...(minor.rhythm || []).slice(0, 6)],
     bornAt: now,
     origin: `${major.origin || ''}&${minor.origin || ''}`.slice(0, 30),
-    fusion: { parts }
+    fusion: { parts, materials: [materialOf(major), materialOf(minor)] }
   };
+}
+
+/** 存成素材的原本的火（不再帶著素材，避免一層包一層）。 */
+function materialOf(flame) {
+  return validFlame(flame, false);
+}
+
+/** 給某支手機的融合火：記下哪一把素材是這支手機自己帶來的。 */
+function fusedFor(fused, ownFlame) {
+  const home = ownFlame ? fused.fusion.materials.findIndex((item) => sameFlame(item, ownFlame)) : -1;
+  const fusion = { ...fused.fusion };
+  if (home === 0 || home === 1) fusion.home = home;
+  else delete fusion.home;
+  return { ...fused, id: makeId(), fusion };
+}
+
+function markMatched(devices, rooms, transfer, now) {
+  for (const device of devices) {
+    device.lastTransfer = transfer;
+    device.matchedAt = now;
+    device.lastBumpAt = 0;
+    device.knock = null;
+    device.intent = 'send';
+    device.intentManual = false;
+  }
+  for (const room of new Set(rooms)) {
+    room.lastTransfer = transfer;
+    room.updatedAt = now;
+  }
+}
+
+/** 兩把融合火相碰：各自變回原本的火。沒有自己素材的一方（融合火是別人傳來的）拿另一把。 */
+function splitDevices(a, aRoom, b, bRoom) {
+  const now = Date.now();
+  const homeOf = (flame) => (flame.fusion.home === 0 || flame.fusion.home === 1 ? flame.fusion.home : -1);
+  const pick = (self, other) => {
+    const own = homeOf(self.flame);
+    if (own >= 0) return self.flame.fusion.materials[own];
+    const otherHome = homeOf(other.flame);
+    if (otherHome >= 0 && sameFlame(self.flame, other.flame)) return self.flame.fusion.materials[1 - otherHome];
+    return self.flame.fusion.materials[0];
+  };
+  const nextA = { ...pick(a, b), id: makeId() };
+  const nextB = { ...pick(b, a), id: makeId() };
+  a.flame = nextA;
+  b.flame = nextB;
+  const transfer = {
+    id: makeId(),
+    at: now,
+    kind: 'split',
+    fromId: a.id,
+    fromName: a.name,
+    toId: b.id,
+    toName: b.name,
+    fromFlameName: nextA.name,
+    toFlameName: nextB.name,
+    flameName: `${nextA.name}／${nextB.name}`.slice(0, 40),
+    colors: nextA.colors
+  };
+  markMatched([a, b], [aRoom, bRoom], transfer, now);
+  return transfer;
+}
+
+/** 融合火＋一般的火：留下融合火持有者自己的素材（或較稀有的那把），換掉另一把。 */
+function swapDevices(holder, holderRoom, other, otherRoom) {
+  const now = Date.now();
+  const { materials, home } = holder.flame.fusion;
+  const rank = (flame) => RARITY_RANK[flame.type] || 0;
+  const keep = home === 0 || home === 1 ? home : rank(materials[1]) > rank(materials[0]) ? 1 : 0;
+  const kept = materials[keep];
+  const replaced = materials[1 - keep];
+  const fused = fuseFlame(kept, other.flame);
+  holder.flame = fusedFor(fused, kept);
+  other.flame = fusedFor(fused, other.flame);
+  const transfer = {
+    id: makeId(),
+    at: now,
+    kind: 'fusion',
+    fromId: holder.id,
+    fromName: holder.name,
+    toId: other.id,
+    toName: other.name,
+    flameName: fused.name,
+    replaced: replaced.name,
+    colors: fused.colors
+  };
+  markMatched([holder, other], [holderRoom, otherRoom], transfer, now);
+  return transfer;
+}
+
+/** 燧火：兩個沒有火的人一起擦出的同一把火。 */
+function kindleFlame(a, b) {
+  const roll = Math.random();
+  let cursor = 0;
+  let label = '';
+  for (const [name, chance] of FLINT_VARIANTS) {
+    cursor += chance;
+    if (roll <= cursor) {
+      label = name;
+      break;
+    }
+  }
+  const gap = Math.max(0, Math.min(KINDLE_WINDOW_MS, Date.now() - Math.max(a.knock?.at || 0, b.knock?.at || 0)));
+  return {
+    id: makeId(),
+    type: 'flint',
+    name: label ? `燧火・${label}` : '燧火',
+    colors: FLINT_COLORS.slice(),
+    seed: crypto.randomInt(1, 2_000_000_000),
+    tempo: gap ? Math.round(60000 / Math.max(gap, 250)) : 0,
+    rhythm: gap ? [gap] : [],
+    bornAt: Date.now(),
+    origin: `${a.name}&${b.name}`.slice(0, 30)
+  };
+}
+
+function kindleDevices(a, aRoom, b, bRoom) {
+  const now = Date.now();
+  const flame = kindleFlame(a, b);
+  a.flame = { ...flame, id: makeId() };
+  b.flame = { ...flame, id: makeId() };
+  const transfer = {
+    id: makeId(),
+    at: now,
+    kind: 'kindle',
+    fromId: a.id,
+    fromName: a.name,
+    toId: b.id,
+    toName: b.name,
+    flameName: flame.name,
+    colors: flame.colors
+  };
+  markMatched([a, b], [aRoom, bRoom], transfer, now);
+  return transfer;
 }
 
 function fuseDevices(a, aRoom, b, bRoom) {
   const now = Date.now();
   const fused = fuseFlame(a.flame, b.flame);
-  a.flame = { ...fused, id: makeId() };
-  b.flame = { ...fused, id: makeId() };
+  a.flame = fusedFor(fused, a.flame);
+  b.flame = fusedFor(fused, b.flame);
   a.intent = 'send';
   b.intent = 'send';
   a.intentManual = false;
@@ -285,6 +454,11 @@ function transferFlame(source, sourceRoom, receiver, receiverRoom) {
     origin: source.flame.origin || source.name,
     receivedAt: now
   };
+  // 傳來的融合火裡沒有接火者自己的素材
+  if (receiver.flame.fusion?.home !== undefined) {
+    receiver.flame.fusion = { ...receiver.flame.fusion };
+    delete receiver.flame.fusion.home;
+  }
   // 接到火的人立刻成為下一個傳火者，可以繼續往下傳。
   receiver.intent = 'send';
   source.intent = 'send';
@@ -412,9 +586,31 @@ function matchEntries(a, b) {
     return undefined;
   }
   const roomOf = (device) => (device === a.device ? a.room : b.room);
-  const transfer = roles.fuse
-    ? fuseDevices(a.device, a.room, b.device, b.room)
-    : transferFlame(roles.source, roomOf(roles.source), roles.receiver, roomOf(roles.receiver));
+  if (roles.kindle) {
+    const now = Date.now();
+    const knocked = (self, other) => self.knock && self.knock.partnerId === other.id && now - self.knock.at <= KINDLE_WINDOW_MS;
+    if (knocked(a.device, b.device) && knocked(b.device, a.device)) {
+      if (now - Math.max(a.device.knock.at, b.device.knock.at) >= KINDLE_MIN_GAP_MS) {
+        const transfer = kindleDevices(a.device, a.room, b.device, b.room);
+        finishPending(a, { matched: true, transfer });
+        finishPending(b, { matched: true, transfer });
+        return undefined;
+      }
+    } else {
+      // 第一下：記住彼此，幾秒內再碰一下就會擦出火
+      a.device.knock = { partnerId: b.device.id, at: now };
+      b.device.knock = { partnerId: a.device.id, at: now };
+    }
+    const payload = { reason: 'first-knock', partnerName: '', windowMs: KINDLE_WINDOW_MS };
+    finishPending(a, { ...payload, partnerName: b.device.name });
+    finishPending(b, { ...payload, partnerName: a.device.name });
+    return undefined;
+  }
+  let transfer;
+  if (roles.split) transfer = splitDevices(a.device, a.room, b.device, b.room);
+  else if (roles.swap) transfer = swapDevices(roles.swap.holder, roomOf(roles.swap.holder), roles.swap.other, roomOf(roles.swap.other));
+  else if (roles.fuse) transfer = fuseDevices(a.device, a.room, b.device, b.room);
+  else transfer = transferFlame(roles.source, roomOf(roles.source), roles.receiver, roomOf(roles.receiver));
   finishPending(a, { matched: true, transfer });
   finishPending(b, { matched: true, transfer });
   return undefined;
@@ -709,7 +905,7 @@ const PICKER_PALETTES = [
   'fff2f8-ffadd2-ff5ca8-9b245f', 'f7fbff-b9ddff-7f76ff-30236f', 'effcff-6ee7ff-147cff-2720a8',
   'fffdf0-ffe08a-ff9f5a-d84a32', 'e9e4ff-7660b8-2a1d45-050308', 'ffffff-fff7c7-ffd95e-ff8b35',
   'fbfdff-dfe8ff-9fb4ff-2d3170', 'fff6d6-ffcf5c-ff5a6e-7d1650', 'fffafc-ffd3e6-ff8fbf-5d7f4e',
-  'f8f6ff-c3b6ff-6f6cff-1b1446', 'f2fff9-86ffcf-43c8ff-6a3dff'
+  'f8f6ff-c3b6ff-6f6cff-1b1446', 'f2fff9-86ffcf-43c8ff-6a3dff', 'fffbe8-ffd27a-ff7a3d-46546e'
 ];
 
 function prewarmIcons() {

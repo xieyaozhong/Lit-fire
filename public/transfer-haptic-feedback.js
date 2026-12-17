@@ -336,13 +336,14 @@
   function triggerOverlay(kind, detail) {
     window.clearTimeout(overlayTimer);
     const received = kind === 'received';
-    const fusion = kind === 'fusion';
+    const fusion = kind === 'fusion' || kind === 'kindle' || kind === 'split';
     const flameColor = readFlameColor();
     const secondaryColor = ignitionButton ? getComputedStyle(ignitionButton).getPropertyValue('--flame-secondary').trim() : '';
     overlay.style.setProperty('--feedback-primary', flameColor || (received ? '#8ff7ff' : '#ffd56b'));
     overlay.style.setProperty('--feedback-secondary', fusion && secondaryColor ? secondaryColor : received ? '#9d8cff' : '#ff8d65');
-    labelTitle.textContent = fusion ? '融合成功' : received ? '接火成功' : '傳火成功';
-    labelDetail.textContent = detail || (fusion ? '兩把火交融成新的火焰' : received ? '火種已傳入你的手中' : '火種已成功交給對方');
+    const TITLES = { kindle: '擦出火了', split: '變回原本的火', fusion: '融合成功' };
+    labelTitle.textContent = TITLES[kind] || (received ? '接火成功' : '傳火成功');
+    labelDetail.textContent = detail || (kind === 'kindle' ? '兩個人一起擦出了新的火' : kind === 'split' ? '融合火各自分開了' : fusion ? '兩把火交融成新的火焰' : received ? '火種已傳入你的手中' : '火種已成功交給對方');
 
     overlay.classList.remove('active');
     void overlay.offsetWidth;
@@ -369,7 +370,7 @@
   }
 
   function playHaptic(kind, detail) {
-    const received = kind === 'received' || kind === 'fusion';
+    const received = kind === 'received' || kind === 'fusion' || kind === 'kindle' || kind === 'split';
     const pattern = received
       ? [70, 35, 105, 45, 190]
       : [105, 45, 165];
@@ -404,7 +405,7 @@
     if (!signature || signature === lastSuccessSignature) return;
 
     lastSuccessSignature = signature;
-    const kind = title.includes('交融') ? 'fusion' : title.includes('傳入你的手中') || title.includes('接收') ? 'received' : 'sent';
+    const kind = title.includes('擦出') ? 'kindle' : title.includes('分開') ? 'split' : title.includes('交融') ? 'fusion' : title.includes('傳入你的手中') || title.includes('接收') ? 'received' : 'sent';
     playHaptic(kind, detail);
   }
 

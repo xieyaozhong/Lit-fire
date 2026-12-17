@@ -86,7 +86,9 @@ const BUMP_REASONS = {
   'no-partner': ['沒有感應到另一支手機', '兩支手機要在差不多同一瞬間輕碰；也可以把靈敏度數字調低一點。', '◎'],
   'no-flame': ['兩支手機都還沒有火', '請其中一人先在中央點火區點出火焰，再碰一次。', '○'],
 
-  'same-flame': ['你們已經擁有同一簇火', '這把火已經傳過了，試著碰碰下一位旅人吧！', '✦']
+  'same-flame': ['你們已經擁有同一簇火', '這把火已經傳過了，試著碰碰下一位旅人吧！', '✦'],
+  'first-knock': ['再碰一下！', '兩支手機都還沒有火——像敲燧石一樣，6 秒內再碰一次，就能一起擦出火。', '✧'],
+  'in-fusion': ['這把火已經融在裡面了', '對方的火已經是你們融合火的素材，換一把不同的火再碰一次吧！', '✺']
 };
 
 const state = {
@@ -391,10 +393,29 @@ function applyServerState(serverState, initial = false) {
     state.lastTransferId = transfer.id;
     const involved = transfer.toId === state.deviceId || transfer.fromId === state.deviceId;
     // 首次載入時看到的是以前的紀錄，不再重播成功動畫。
-    if (!initial && involved && transfer.kind === 'fusion') {
+    if (!initial && involved && transfer.kind === 'kindle') {
       const partner = transfer.fromId === state.deviceId ? transfer.toName : transfer.fromName;
       state.successAt = Date.now();
-      setTransferStatus('success', '兩把火交融成功', `你和 ${partner} 的火交融成「${transfer.flameName}」。`, '✺');
+      setTransferStatus('success', '一起擦出了火', `你和 ${partner} 像敲燧石一樣，擦出了「${transfer.flameName}」。`, '⟡');
+      window.dispatchEvent(new CustomEvent('firepass:transfer', { detail: { direction: 'kindle', transfer } }));
+      showToast(`和 ${partner} 一起擦出了火！`);
+      pulseScreen();
+      scheduleRelayHint();
+    } else if (!initial && involved && transfer.kind === 'split') {
+      const mine = transfer.fromId === state.deviceId;
+      const partner = mine ? transfer.toName : transfer.fromName;
+      const myName = mine ? transfer.fromFlameName : transfer.toFlameName;
+      state.successAt = Date.now();
+      setTransferStatus('success', '融合火分開了', `你和 ${partner} 的融合火各自分開，你的火變回「${myName}」。`, '⇋');
+      window.dispatchEvent(new CustomEvent('firepass:transfer', { detail: { direction: 'split', transfer } }));
+      showToast(`變回「${myName}」了`);
+      pulseScreen();
+      scheduleRelayHint();
+    } else if (!initial && involved && transfer.kind === 'fusion') {
+      const partner = transfer.fromId === state.deviceId ? transfer.toName : transfer.fromName;
+      state.successAt = Date.now();
+      const swapped = transfer.replaced ? `換掉了「${transfer.replaced}」，` : '';
+      setTransferStatus('success', '兩把火交融成功', `你和 ${partner} 的火${swapped}交融成「${transfer.flameName}」。`, '✺');
       window.dispatchEvent(new CustomEvent('firepass:transfer', { detail: { direction: 'fusion', transfer } }));
       showToast(`和 ${partner} 的火交融了！`);
       pulseScreen();
@@ -423,7 +444,9 @@ function scheduleRelayHint() {
   setTimeout(() => {
     if (state.successAt !== successAt || !state.flame) return;
     if (!elements.transferStatus.classList.contains('success')) return;
-    setTransferStatus('idle', '火已在你手中', '碰沒有火的手機就能傳下去；碰有火的手機會再融合出新的火。', '🔥');
+    setTransferStatus('idle', '火已在你手中', state.flame?.fusion?.materials
+      ? '碰沒有火的手機就能傳下去；碰一般的火會換掉一個素材；碰另一把融合火就會各自變回原本的火。'
+      : '碰沒有火的手機就能傳下去；碰有火的手機會再融合出新的火。', '🔥');
   }, SUCCESS_QUIET_MS + 600);
 }
 
@@ -900,6 +923,13 @@ async function triggerBump(strength = 12) {
     if (data.matched || bumpId !== state.bumpSeq) return;
     if (Date.now() - state.successAt < SUCCESS_QUIET_MS) return;
     const [title, detail, icon] = BUMP_REASONS[data.reason] || BUMP_REASONS['no-partner'];
+    if (data.reason === 'first-knock') {
+      // 第一下：提示再碰一下，並給一點像敲燧石的觸感
+      const who = data.partnerName ? `你和 ${data.partnerName} ` : '兩支手機';
+      setTransferStatus('idle', title, `${who}都還沒有火——像敲燧石一樣，6 秒內再碰一次，就能一起擦出火。`, icon);
+      navigator.vibrate?.([12, 30, 12]);
+      return;
+    }
     setTransferStatus('idle', title, detail, icon);
     navigator.vibrate?.([20, 40, 20]);
   } catch (error) {

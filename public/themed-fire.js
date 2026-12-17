@@ -14,6 +14,7 @@
 //   櫻吹雪火：火被一陣陣的風吹彎，火尖剝落成花瓣形狀的餘燼，邊飄邊冷卻。
 //   星河火：火旋風，火焰繞著中心越轉越快，從頂端甩出星點般的火花。
 //   極光火：火向上燒成一片片垂直的火幕，摺痕左右流動、顏色橫向漸變。
+//   燧火：兩簇火苗彼此靠攏、合成一道火；兩側不時像敲燧石一樣擦出一把火星，火星落進火裡讓火猛地旺一下。
 // 由 persistent-flame.js 在同一個畫布上呼叫，因此變體濾鏡、融合火顏色與 App 圖示都保持一致。
 
 (() => {
@@ -35,6 +36,13 @@
   let typeState = {}; // 各火焰自己的計時器
   let rainbowSprites = null;
   let shadowSprite = null;
+  // 變體的燒法（由 flame-variant-system.js 提供）；沒有變體時全部是預設值
+  const NEUTRAL = Object.freeze({});
+  let burn = NEUTRAL;
+  const B = (key, fallback) => (burn[key] ?? fallback);
+  let clock = 0; // 依變體快慢調整過的時間（秒）
+  let twinFlip = 0;
+  const FIRE_KINDS = new Set(['fire', 'prism', 'vortex']);
 
   // ---------- 色彩與貼圖 ----------
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -93,7 +101,13 @@
 
   function emit(particle) {
     if (particles.length >= MAX_PARTICLES) return;
-    particles.push({ age: 0, stretch: 1, heatBias: 0, alpha: 0.5, kind: 'fire', ...particle });
+    const p = { age: 0, stretch: 1, heatBias: 0, alpha: 0.5, kind: 'fire', ...particle };
+    if (burn !== NEUTRAL && FIRE_KINDS.has(p.kind)) {
+      // 變體：火團大小與溫度（負值＝更白熱、正值＝更深沉的顏色）
+      p.size *= B('size', 1);
+      p.heatBias += B('cool', 0);
+    }
+    particles.push(p);
   }
 
   /** 本幀要生成幾顆（依每秒數量換算，保留小數到下一幀）。 */
@@ -127,10 +141,11 @@
     p.age += dt;
     const t = p.age / p.life;
     if (t >= 1) return false;
-    const wind = config.wind ? config.wind(p, env) : 0;
-    const turbulence = noise(p.x, p.y, env.seconds * (config.noiseSpeed ?? 1)) * (p.turbulence ?? config.turbulence ?? 0.9) * env.radius;
+    let wind = config.wind ? config.wind(p, env) : 0;
+    if (env.sway) wind += env.sway * env.radius * 1.6 * Math.max(0, (env.baseY - p.y) / env.radius);
+    const turbulence = noise(p.x, p.y, env.seconds * (config.noiseSpeed ?? 1) * B('flicker', 1)) * (p.turbulence ?? config.turbulence ?? 0.9) * B('turbulence', 1) * env.radius;
     p.vx += (turbulence + wind) * dt;
-    p.vy -= (p.buoyancy ?? config.buoyancy ?? 1.2) * env.radius * dt;
+    p.vy -= (p.buoyancy ?? config.buoyancy ?? 1.2) * B('height', 1) * env.radius * dt;
     const damping = Math.exp(-(p.damping ?? config.damping ?? 1.6) * dt);
     p.vx *= damping;
     p.vy *= Math.exp(-0.4 * dt);
@@ -149,11 +164,18 @@
     const r = env.radius;
     // 讓火焰本體填滿點火圓（寬度、火團大小、高度都放大，單顆亮度略降避免整團變白）
     const BODY = { spread: 1.6, size: 1.4, rise: 1.65, life: 1.15, alpha: 0.8 };
-    const count = spawnCount(rate, dt, key);
+    // 變體：火的高矮、寬窄、旺盛程度；脈動的火會一陣旺一陣弱；雙子火從左右兩處燒起
+    const breath = 1 + B('pulse', 0) * Math.sin((env.seconds / B('pulsePeriod', 2)) * TAU);
+    const height = B('height', 1) * breath;
+    const width = B('width', 1);
+    const twin = B('twin', 0);
+    const count = spawnCount(rate * B('density', 1) * breath, dt, key);
     for (let i = 0; i < count; i += 1) {
+      twinFlip = 1 - twinFlip;
+      const sourceX = twin ? x + (twinFlip ? -1 : 1) * twin * r : x;
       emit({
-        kind, x: x + rand(-spread, spread) * BODY.spread * r, y: y - rand(0, 0.05) * r,
-        vx: rand(-0.04, 0.04) * r, vy: -rand(rise[0], rise[1]) * BODY.rise * r,
+        kind, x: sourceX + rand(-spread, spread) * BODY.spread * width * r, y: y - rand(0, 0.05) * r,
+        vx: rand(-0.04, 0.04) * r, vy: -rand(rise[0], rise[1]) * BODY.rise * height * r,
         life: rand(life[0], life[1]) * BODY.life, size: rand(size[0], size[1]) * BODY.size * r, stretch, alpha: alpha * BODY.alpha, heatBias,
         ...(extra ? extra() : {})
       });
@@ -321,7 +343,10 @@
     const phase = (env.time / 14000) % 1;
     // 0 → 0.5：右側亮面由新月盈到滿月；0.5 → 1：亮面從右側虧缺到左側新月（中間短暫熄成餘燼）。
     const ease = (x) => (1 - Math.cos(Math.PI * x)) / 2;
-    const reach = phase < 0.5 ? ease(phase * 2) : 1 - ease((phase - 0.5) * 2);
+    let reach = phase < 0.5 ? ease(phase * 2) : 1 - ease((phase - 0.5) * 2);
+    // 變體：滿月停在滿的時間更長；新月只盈到細細的月牙
+    const fullness = B('fullness', 1);
+    reach = fullness >= 1 ? 1 - (1 - reach) ** fullness : reach * fullness;
     const shadowOffset = (phase < 0.5 ? -1 : 1) * reach * ringRadius * 2.3;
     const shadow = [center[0] + shadowOffset, center[1]];
     const litFraction = Math.min(1, reach * 1.15);
@@ -369,15 +394,17 @@
     }
     // 兩片火翼：沿著翼骨生成，向外上方燒出羽毛般的長火舌；下拍時火最旺。
     const wingLift = 0.35 + 0.45 * flap;
-    const wingPower = (0.55 + 0.45 * Math.max(0, -Math.cos((env.time / 1500) * TAU))) * Math.min(1.6, intensity);
+    const wings = B('wings', 1);
+    const wingPower = (0.55 + 0.45 * Math.max(0, -Math.cos((env.time / 1500) * TAU))) * Math.min(1.6, intensity) * wings;
     for (const side of [-1, 1]) {
       const wingCount = spawnCount(110 * wingPower, dt, `wing${side}`);
       for (let i = 0; i < wingCount; i += 1) {
         const u = Math.random() ** 0.8;
         const rootX = cx + side * radius * 0.06;
         const rootY = baseY - radius * 0.42;
-        const x = rootX + side * u * radius * 0.66;
-        const y = rootY - u * radius * (0.18 + wingLift * 0.34) + u * u * radius * 0.22;
+        const span = 0.66 * Math.min(1.3, 0.75 + 0.25 * wings);
+        const x = rootX + side * u * radius * span;
+        const y = rootY - u * radius * (0.18 + wingLift * 0.34 * wings) + u * u * radius * 0.22;
         const outward = side * radius * rand(0.18, 0.4) * (0.4 + u);
         emit({ x, y, vx: outward, vy: -radius * rand(0.25, 0.5) * (0.6 + wingLift), life: rand(0.35, 0.6) * (1 - u * 0.35), size: rand(0.045, 0.08) * radius * (1.15 - u * 0.5), stretch: 2.6, alpha: 0.6, heatBias: 0.08 });
       }
@@ -419,8 +446,9 @@
 
   function sakura(ctx, base, env, dt) {
     const { cx, baseY, radius } = env;
-    const gust = Math.sin(env.time * 0.00072) * 0.6 + Math.sin(env.time * 0.0019 + 1.3) * 0.32;
+    const gust = (Math.sin(env.time * 0.00072) * 0.6 + Math.sin(env.time * 0.0019 + 1.3) * 0.32) * B('gust', 1);
     env.gust = gust;
+    const petals = B('petals', 1);
     const count = spawnCount(150, dt);
     for (let i = 0; i < count; i += 1) {
       emit({ x: cx + rand(-0.11, 0.11) * radius, y: baseY - rand(0, 0.05) * radius, vx: rand(-0.04, 0.04) * radius, vy: -rand(0.45, 0.75) * radius, life: rand(0.8, 1.2), size: rand(0.075, 0.12) * radius, stretch: 2, alpha: 0.22, heatBias: 0.42 });
@@ -431,7 +459,7 @@
       const t = p.age / p.life;
       if (t > 0.5) {
         p.petalChecked = true;
-        if (Math.random() < 0.12 && particles.filter((q) => q.kind === 'petal').length < 40) {
+        if (Math.random() < 0.12 * petals && particles.filter((q) => q.kind === 'petal').length < 40 * Math.max(1, petals)) {
           emit({ kind: 'petal', x: p.x, y: p.y, vx: p.vx * 0.5, vy: p.vy * 0.25, life: rand(2.4, 3.8), size: rand(0.05, 0.075) * radius, rotation: Math.random() * TAU, spin: rand(-2.5, 2.5), flutter: Math.random() * TAU, flutterSpeed: rand(3, 6) });
         }
       }
@@ -462,7 +490,8 @@
     const { cx, baseY, radius } = env;
     const spinCycle = (env.time / 9000) % 1;
     const spin = 1 + 1.3 * (1 - Math.cos(Math.PI * Math.min(1, spinCycle * 1.25))) / 2 * (spinCycle < 0.8 ? 1 : 1 - (spinCycle - 0.8) / 0.2);
-    env.spin = spin;
+    env.spin = spin * B('spin', 1);
+    env.funnel = B('funnel', 1);
     const count = spawnCount(230, dt);
     for (let i = 0; i < count; i += 1) {
       emit({ kind: 'vortex', theta: Math.random() * TAU, height: rand(0, 0.06), riseSpeed: rand(0.55, 0.85), radial: rand(0.8, 1.15), life: rand(1.0, 1.45), size: rand(0.04, 0.068) * radius, x: cx, y: baseY, vx: 0, vy: -1, alpha: 0.5 });
@@ -477,7 +506,7 @@
     const { cx, baseY, radius } = env;
     p.height += p.riseSpeed * dt * (0.7 + t * 0.6);
     const columnHeight = radius * 1.25;
-    const funnel = radius * 0.34 * p.radial * (1 - Math.min(1, p.height) * 0.5) * (1 + 0.15 * Math.sin(p.height * 9 + env.seconds * 3));
+    const funnel = radius * 0.34 * (env.funnel || 1) * p.radial * (1 - Math.min(1, p.height) * 0.5) * (1 + 0.15 * Math.sin(p.height * 9 + env.seconds * 3));
     const angular = (3.2 + p.height * 6.5) * env.spin;
     p.theta += angular * dt;
     const prevX = p.x;
@@ -569,7 +598,10 @@
     // 每隔一陣子，一道爆發的亮光從一側掃到另一側
     const surgeCycle = (t / 11) % 1;
     const surgeX = cx - radius * 0.9 + surgeCycle * radius * 3.2;
-    const breathing = 0.82 + 0.18 * Math.sin(t * 0.9);
+    let breathing = 0.82 + 0.18 * Math.sin(t * 0.9);
+    // 變體「幻光」：整片光幕忽明忽暗
+    if (B('phantom', 0)) breathing *= 0.55 + 0.45 * Math.abs(Math.sin(t * 1.7) * Math.sin(t * 0.63 + 1));
+    const fold = B('fold', 1);
 
     const curtains = [
       { strip: 1, baseY: cy - radius * 0.02, height: 0.6, amp: 0.06, fold: 0.08, k: 4.1, speed: 0.35, alpha: 0.4, phase: 1.7 },
@@ -589,9 +621,9 @@
             const u = i / strips;
             const x0 = cx - span + u * span * 2;
             // 摺痕：光幕在水平方向前後摺疊，摺在一起的地方自然比較亮
-            const x = x0 + Math.sin(u * curtain.k * 2.1 + t * curtain.speed * 1.3 + curtain.phase) * radius * curtain.fold;
+            const x = x0 + Math.sin(u * curtain.k * 2.1 + t * curtain.speed * 1.3 + curtain.phase) * radius * curtain.fold * fold;
             const edgeY = curtain.baseY
-              + Math.sin(u * curtain.k + t * curtain.speed + curtain.phase) * radius * curtain.amp
+              + Math.sin(u * curtain.k + t * curtain.speed + curtain.phase) * radius * curtain.amp * fold
               + Math.sin(u * curtain.k * 2.7 - t * curtain.speed * 1.9) * radius * curtain.amp * 0.35;
             // 一條條光芒的亮度：細紋 × 沿光幕流動的亮帶
             const rays = 0.7 + 0.3 * Math.sin(u * 61 + t * 3.1 + curtain.phase) * Math.sin(u * 23 - t * 1.7);
@@ -656,7 +688,7 @@
   /** 疾風火：火舌被一陣陣強風抽長、甩動，燒得又快又急，火星像流線一樣竄上去。 */
   function azure(ctx, base, env, dt) {
     const { cx, baseY, radius } = env;
-    env.gust = Math.sin(env.seconds * 3.1) * 0.8 + Math.sin(env.seconds * 7.3 + 1) * 0.35;
+    env.gust = (Math.sin(env.seconds * 3.1) * 0.8 + Math.sin(env.seconds * 7.3 + 1) * 0.35) * B('gust', 1);
     flameBody(env, dt, { rate: 240, spread: 0.07, rise: [0.85, 1.25], life: [0.35, 0.55], size: [0.05, 0.08], stretch: 3.2, alpha: 0.36 });
     const count = spawnCount(10, dt, 'streak');
     for (let i = 0; i < count; i += 1) burstSparks(env, cx + rand(-0.06, 0.06) * radius, baseY - radius * 0.2, 1, { speed: [0.9, 1.4], spreadAngle: 0.08, life: [0.3, 0.5], gravity: 0.2 });
@@ -682,8 +714,10 @@
     const { cx, cy, baseY, radius } = env;
     const vida = env.variant === 'forest-vida';
     flameBody(env, dt, { rate: 90, spread: 0.08, rise: [0.35, 0.55], life: [0.6, 0.9], size: [0.065, 0.1] });
-    const newSprouts = spawnCount(vida ? 2.6 : 1.8, dt, 'sprout');
-    for (let i = 0; i < newSprouts && sprouts.length < (vida ? 6 : 5); i += 1) {
+    const sproutRate = B('sprouts', vida ? 1.45 : 1);
+    const maxSprouts = Math.round(5 * Math.max(1, sproutRate));
+    const newSprouts = spawnCount(1.8 * sproutRate, dt, 'sprout');
+    for (let i = 0; i < newSprouts && sprouts.length < maxSprouts; i += 1) {
       const x = cx + rand(-0.08, 0.08) * radius;
       const y = baseY - radius * 0.12;
       sprouts.push({ x, y, path: [[x, y]], angle: -Math.PI / 2 + rand(-0.4, 0.4), speed: rand(0.36, 0.5) * radius, age: 0, life: rand(1.1, 1.6), gen: 0, seed: Math.random() * TAU, fade: 0 });
@@ -707,12 +741,12 @@
         const back = Math.random() * 0.06 * radius;
         emit({ x: sprout.x - Math.cos(sprout.angle) * back + rand(-0.01, 0.01) * radius, y: sprout.y - Math.sin(sprout.angle) * back, vx: Math.cos(sprout.angle) * radius * 0.04, vy: -radius * rand(0.04, 0.1), life: rand(0.5, 0.75), size: rand(0.05, 0.07) * radius * (1 - sprout.gen * 0.15), stretch: 1.4, alpha: 0.45, heatBias: 0.08, buoyancy: 0.2, turbulence: 0.15 });
       }
-      if (sprout.gen < 2 && sprouts.length < (vida ? 6 : 5) && Math.random() < dt * 0.8) {
+      if (sprout.gen < 2 && sprouts.length < maxSprouts && Math.random() < dt * 0.8 * sproutRate) {
         sprouts.push({ ...sprout, path: [[sprout.x, sprout.y]], angle: sprout.angle + (Math.random() < 0.5 ? -1 : 1) * rand(0.35, 0.6), speed: sprout.speed * 0.85, age: 0, life: sprout.life * 0.7, gen: sprout.gen + 1, seed: Math.random() * TAU, fade: 0 });
       }
       if (sprout.age > sprout.life || sprout.y < cy - radius * 0.62) sprout.fade = 0.001;
     }
-    if (env.variant === 'forest-firefly' && particles.filter((q) => q.kind === 'mote').length < 18 && spawnCount(3, dt, 'firefly')) {
+    if ((B('fireflies', 0) || env.variant === 'forest-firefly') && particles.filter((q) => q.kind === 'mote').length < 18 && spawnCount(3, dt, 'firefly')) {
       emitMote(env, cx + rand(-0.4, 0.4) * radius, cy + rand(-0.3, 0.3) * radius, { blink: true, life: [2.5, 4], lift: 0.01, alpha: 1, heatBias: 0 });
     }
     return {
@@ -725,7 +759,7 @@
         for (const sprout of sprouts) {
           if (sprout.path.length < 2) continue;
           const life = sprout.fade > 0 ? 1 - sprout.fade / 0.7 : 1;
-          const width = radius * (0.05 - sprout.gen * 0.012);
+          const width = radius * (0.05 - sprout.gen * 0.012) * B('branchWidth', 1);
           c.beginPath();
           sprout.path.forEach(([x, y], index) => (index ? c.lineTo(x, y) : c.moveTo(x, y)));
           c.globalAlpha = 0.22 * life;
@@ -747,11 +781,14 @@
     const { cx, baseY, radius } = env;
     flameBody(env, dt, { rate: 120, spread: 0.08, rise: [0.38, 0.58], life: [0.5, 0.8], size: [0.055, 0.085] });
     if (!typeState.nextPop || env.seconds >= typeState.nextPop) {
-      const x = cx + rand(-0.1, 0.1) * radius;
+      const power = B('popPower', 1);
+      const twin = B('twin', 0);
+      typeState.popSide = -(typeState.popSide || 1);
+      const x = cx + (twin ? typeState.popSide * twin : 0) * radius + rand(-0.1, 0.1) * radius;
       const y = baseY - rand(0.1, 0.35) * radius;
-      burstSparks(env, x, y, Math.floor(rand(6, 15)), { speed: [0.5, 1.2], spreadAngle: 0.45, gravity: 1.4, life: [0.45, 0.85] });
-      for (let i = 0; i < 6; i += 1) emit({ x, y, vx: rand(-0.1, 0.1) * radius, vy: -rand(0.1, 0.3) * radius, life: rand(0.25, 0.4), size: rand(0.09, 0.13) * radius, alpha: 0.5 });
-      typeState.nextPop = env.seconds + rand(0.15, 0.45);
+      burstSparks(env, x, y, Math.floor(rand(6, 15) * power), { speed: [0.5, 1.2 * Math.sqrt(power)], spreadAngle: 0.45, gravity: 1.4, life: [0.45, 0.85] });
+      for (let i = 0; i < 6 * Math.min(2, power); i += 1) emit({ x, y, vx: rand(-0.1, 0.1) * radius, vy: -rand(0.1, 0.3) * radius, life: rand(0.25, 0.4), size: rand(0.09, 0.13) * radius, alpha: 0.5 });
+      typeState.nextPop = env.seconds + rand(0.15, 0.45) / B('pops', 1);
     }
     return { buoyancy: 1.05, turbulence: 0.7 };
   }
@@ -774,11 +811,11 @@
     for (const p of particles) {
       if (p.kind !== 'fire' || p.crystalChecked || p.age / p.life < 0.6) continue;
       p.crystalChecked = true;
-      if (Math.random() < 0.05 && particles.filter((q) => q.kind === 'crystal').length < 26) {
+      if (Math.random() < 0.05 * B('crystals', 1) && particles.filter((q) => q.kind === 'crystal').length < 26 * Math.max(1, B('crystals', 1))) {
         emit({ kind: 'crystal', x: p.x, y: p.y, vx: p.vx * 0.3, vy: 0, life: rand(2, 3), size: rand(0.028, 0.045) * radius, rotation: Math.random() * TAU, spin: rand(-1, 1), phase: Math.random() * TAU });
       }
     }
-    const mist = spawnCount(18, dt, 'mist');
+    const mist = spawnCount(18 * B('mist', 1), dt, 'mist');
     for (let i = 0; i < mist; i += 1) {
       emit({ x: cx + rand(-0.12, 0.12) * radius, y: baseY, vx: rand(-0.25, 0.25) * radius, vy: -0.03 * radius, life: rand(1.6, 2.4), size: rand(0.14, 0.22) * radius, stretch: 0.8, alpha: 0.14, heatBias: 0.55, buoyancy: 0.05, damping: 0.8, turbulence: 0.2 });
     }
@@ -848,7 +885,7 @@
     const { cx, cy, baseY, radius } = env;
     flameBody(env, dt, { rate: 160, spread: 0.1, rise: [0.45, 0.7], life: [0.55, 0.85], size: [0.065, 0.1] });
     const fire = particles.filter((q) => q.kind === 'fire' && q.age / q.life > 0.25 && q.age / q.life < 0.75);
-    const arcCount = spawnCount(9, dt, 'arc');
+    const arcCount = spawnCount(9 * B('arcs', 1), dt, 'arc');
     for (let i = 0; i < arcCount && fire.length > 4; i += 1) {
       // 電弧從火焰表面竄出去，再落回火上
       const a = fire[Math.floor(Math.random() * fire.length)];
@@ -861,19 +898,27 @@
     }
     if (!typeState.nextStrike) typeState.nextStrike = env.seconds + 1.2;
     let flash = 0;
+    const boltSize = B('boltSize', 1);
     if (env.seconds >= typeState.nextStrike) {
       const fromX = cx + rand(-0.05, 0.05) * radius;
       const fromY = baseY - radius * 0.55;
-      const toX = cx + rand(-0.35, 0.35) * radius;
-      const toY = cy - radius * 0.95;
-      arcs.push({ points: makeBolt(fromX, fromY, toX, toY, radius * 0.16, 5), age: 0, life: 0.28, width: radius * 0.022 });
+      const toX = cx + rand(-0.35, 0.35) * radius * boltSize;
+      const toY = cy - radius * (0.95 + 0.2 * (boltSize - 1));
+      arcs.push({ points: makeBolt(fromX, fromY, toX, toY, radius * 0.16 * boltSize, 5), age: 0, life: 0.28 * Math.sqrt(boltSize), width: radius * 0.022 * boltSize });
+      if (boltSize > 1.2) {
+        // 巨雷：從主幹再分出幾道往下、往旁邊劈的支雷
+        for (let k = 0; k < 3; k += 1) {
+          const from = [fromX + (toX - fromX) * rand(0.3, 0.8), fromY + (toY - fromY) * rand(0.3, 0.8)];
+          arcs.push({ points: makeBolt(from[0], from[1], from[0] + rand(-0.45, 0.45) * radius, from[1] + rand(-0.1, 0.25) * radius, radius * 0.07, 4), age: 0, life: 0.3, width: radius * 0.013 });
+        }
+      }
       const mid = [(fromX + toX) / 2, (fromY + toY) / 2];
       arcs.push({ points: makeBolt(mid[0], mid[1], mid[0] + rand(-0.3, 0.3) * radius, mid[1] - rand(0.05, 0.2) * radius, radius * 0.06, 3), age: 0, life: 0.22, width: radius * 0.012 });
       for (let i = 0; i < 30; i += 1) emit({ x: cx + rand(-0.12, 0.12) * radius, y: baseY - rand(0, 0.3) * radius, vx: rand(-0.1, 0.1) * radius, vy: -rand(0.5, 0.9) * radius, life: rand(0.3, 0.5), size: rand(0.08, 0.12) * radius, alpha: 0.55, heatBias: 0 });
       typeState.strikeAt = env.seconds;
-      typeState.nextStrike = env.seconds + rand(2, 2.8);
+      typeState.nextStrike = env.seconds + rand(2, 2.8) / B('strikes', 1);
     }
-    if (typeState.strikeAt) flash = Math.max(0, 1 - (env.seconds - typeState.strikeAt) / 0.35);
+    if (typeState.strikeAt) flash = Math.min(1.6, boltSize) * Math.max(0, 1 - (env.seconds - typeState.strikeAt) / (0.35 * Math.sqrt(boltSize)));
     return {
       buoyancy: 1.2,
       turbulence: 1,
@@ -933,6 +978,9 @@
       { offset: -0.085, color: env.colors.primary, alpha: 0.32, waves: [[0.95, 0.038, 0.22], [0.47, 0.016, 0.31]] },
       { offset: 0, color: env.colors.light, alpha: 0.42, waves: [[0.78, 0.05 * (0.75 + 0.6 * flood), 0.3], [0.41, 0.022 * (0.8 + 0.5 * flood), 0.42], [0.23, 0.009, 0.55]] }
     ];
+    // 變體：浪的高低
+    const waveScale = B('waves', 1);
+    if (waveScale !== 1) layers.forEach((layer) => layer.waves.forEach((wave) => { wave[1] *= waveScale; }));
     if (!typeState.shift) typeState.shift = layers.map((layer) => layer.waves.map(() => 0));
     layers.forEach((layer, li) => layer.waves.forEach((wave, wi) => { typeState.shift[li][wi] += wave[2] * pace * dt; }));
 
@@ -980,7 +1028,7 @@
         const point = front[i];
         const isPeak = point.y < front[i - 1].y && point.y <= front[i + 1].y && point.crest > 0.82;
         if (!isPeak || Math.abs(point.x - cx) > radius * 0.85) continue;
-        const sprays = spawnCount(20 * flood, dt, `spray${i % 12}`);
+        const sprays = spawnCount(20 * flood * B('spray', 1), dt, `spray${i % 12}`);
         for (let j = 0; j < sprays; j += 1) {
           emit({ kind: 'spark', x: point.x + rand(-0.02, 0.03) * radius, y: point.y - radius * 0.01, vx: rand(0.2, 0.5) * radius * pace, vy: -rand(0.2, 0.45) * radius * (0.6 + flood), life: rand(0.5, 0.85), size: rand(0.011, 0.02) * radius, gravity: 1.5, alpha: 0.9, heatBias: 0 });
         }
@@ -989,7 +1037,8 @@
 
     // 月光火路：月亮正下方的海面上閃爍的小火光
     const moonX = cx + radius * 0.28;
-    const glitter = spawnCount(26 + 20 * calm, dt, 'glitter');
+    const moonlight = B('moonlight', 1);
+    const glitter = spawnCount((26 + 20 * calm) * moonlight, dt, 'glitter');
     for (let i = 0; i < glitter; i += 1) {
       const x0 = moonX + rand(-0.12, 0.12) * radius * (1 + Math.random());
       const point = surface(2, x0);
@@ -1002,8 +1051,8 @@
       turbulence: 0.4,
       before: (c) => {
         // 天上牽動潮汐的月亮：一團柔和的光
-        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.32, env.colors.light, 0.12 + 0.08 * calm);
-        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.1, mix(env.colors.light, [255, 255, 255], 0.6), 0.32 + 0.1 * calm);
+        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.32, env.colors.light, (0.12 + 0.08 * calm) * moonlight);
+        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.1, mix(env.colors.light, [255, 255, 255], 0.6), Math.min(0.7, (0.32 + 0.1 * calm) * moonlight));
 
         samples.forEach((points, li) => {
           const layer = layers[li];
@@ -1090,7 +1139,7 @@
   function heart(ctx, base, env, dt) {
     const { cx, cy, radius } = env;
     const beat = (env.seconds / 1.1) % 1;
-    const pulse = Math.exp(-((beat / 0.06) ** 2)) + 0.7 * Math.exp(-(((beat - 0.22) / 0.06) ** 2));
+    const pulse = (Math.exp(-((beat / 0.06) ** 2)) + 0.7 * Math.exp(-(((beat - 0.22) / 0.06) ** 2))) * B('beat', 1);
     const size = radius * 0.31 * (1 + 0.08 * pulse);
     const center = [cx, cy - radius * 0.02];
     glowOutline(ctx, base, env, (c) => {
@@ -1115,7 +1164,8 @@
     flameBody(env, dt, { rate: 120, spread: 0.07, rise: [0.4, 0.6], life: [0.6, 0.9], size: [0.06, 0.095] });
     const period = 1.8;
     const cycle = env.seconds % period;
-    const echoes = [[0, 1], [0.32, 0.6], [0.64, 0.35]];
+    const ringCount = B('rings', 3);
+    const echoes = Array.from({ length: ringCount }, (_, k) => [k * (0.96 / ringCount) * (ringCount > 3 ? 1.6 : 1), (ringCount > 3 ? 0.76 : 0.6) ** k]).filter(([offset]) => offset < period - 0.2);
     echoes.forEach(([offset, strength], index) => {
       const key = `echo${index}`;
       const due = cycle >= offset && cycle < offset + 0.2;
@@ -1126,8 +1176,8 @@
         const origin = [cx, baseY - radius * 0.3];
         for (let i = 0; i < count; i += 1) {
           const angle = (i / count) * TAU + rand(-0.04, 0.04);
-          const speed = radius * 0.7;
-          emit({ x: origin[0] + Math.cos(angle) * radius * 0.12, y: origin[1] + Math.sin(angle) * radius * 0.11, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed * 0.9, life: 1, size: 0.07 * radius * Math.sqrt(strength), stretch: 2.2, alpha: 0.85 * strength, buoyancy: 0.15, damping: 0.35, turbulence: 0.1, heatBias: 0.18 });
+          const speed = radius * 0.7 * B('ringSpeed', 1);
+          emit({ x: origin[0] + Math.cos(angle) * radius * 0.12, y: origin[1] + Math.sin(angle) * radius * 0.11, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed * 0.9, life: B('ringLife', 1), size: 0.07 * radius * Math.sqrt(strength), stretch: 2.2, alpha: 0.85 * strength, buoyancy: 0.15, damping: 0.35, turbulence: 0.1, heatBias: 0.18 });
         }
       }
     });
@@ -1151,7 +1201,7 @@
     if (typeState.beat !== beatIndex) {
       typeState.beat = beatIndex;
       const offset = [-0.27, -0.09, 0.09, 0.27][beatIndex % 4];
-      burstSparks(env, cx + offset * radius, baseY - radius * 0.4, 7, { speed: [0.45, 0.85], spreadAngle: 0.35, gravity: 1.1, life: [0.6, 1], size: [0.016, 0.026] });
+      burstSparks(env, cx + offset * radius, baseY - radius * 0.4, Math.round(7 * B('confetti', 1)), { speed: [0.45, 0.85], spreadAngle: 0.35, gravity: 1.1, life: [0.6, 1], size: [0.016, 0.026] });
     }
     return { buoyancy: 1.3, turbulence: 0.7 };
   }
@@ -1164,13 +1214,13 @@
     const intensity = cycle > 0.88 ? 1 - (cycle - 0.88) / 0.12 : 1;
     const horizonY = baseY - radius * 0.02;
     const sunY = baseY + radius * 0.18 - rise * radius * 0.52;
-    const sunRadius = radius * 0.2;
+    const sunRadius = radius * 0.2 * B('sunSize', 1);
 
-    const horizon = spawnCount(60 * (0.3 + 0.7 * rise) * intensity, dt, 'horizon');
+    const horizon = spawnCount(60 * (0.3 + 0.7 * rise) * intensity * B('horizon', 1), dt, 'horizon');
     for (let i = 0; i < horizon; i += 1) {
       emit({ x: cx + rand(-0.55, 0.55) * radius, y: horizonY, vx: 0, vy: -rand(0.08, 0.18) * radius, life: rand(0.6, 0.9), size: rand(0.05, 0.08) * radius, stretch: 1.3, alpha: 0.35, heatBias: 0.25 });
     }
-    const disc = spawnCount(160 * intensity, dt, 'sun');
+    const disc = spawnCount(160 * intensity * B('sunSize', 1) ** 1.5, dt, 'sun');
     for (let i = 0; i < disc; i += 1) {
       const angle = Math.random() * TAU;
       const distance = Math.sqrt(Math.random()) * sunRadius;
@@ -1199,7 +1249,7 @@
   function dark(ctx, base, env, dt) {
     const { cx, baseY, radius } = env;
     flameBody(env, dt, { rate: 120, spread: 0.1, rise: [0.3, 0.5], life: [0.9, 1.3], size: [0.085, 0.125], alpha: 0.38, heatBias: 0.1, key: 'rim' });
-    flameBody(env, dt, { rate: 110, spread: 0.08, rise: [0.28, 0.45], life: [0.9, 1.3], size: [0.07, 0.11], alpha: 0.75, kind: 'shadow', key: 'shadow' });
+    flameBody(env, dt, { rate: 110 * B('shadow', 1), spread: 0.08, rise: [0.28, 0.45], life: [0.9, 1.3], size: [0.07, 0.11], alpha: Math.min(0.95, 0.75 * Math.sqrt(B('shadow', 1))), kind: 'shadow', key: 'shadow' });
     if (particles.filter((q) => q.kind === 'mote').length < 10 && spawnCount(1.5, dt, 'mote')) {
       emitMote(env, cx + rand(-0.15, 0.15) * radius, baseY - rand(0.3, 0.6) * radius, { life: [2, 3.5], lift: 0.06, alpha: 0.8, heatBias: 0.15 });
     }
@@ -1212,7 +1262,7 @@
     flameBody(env, dt, { rate: 170, spread: 0.065, rise: [0.55, 0.75], life: [0.7, 1], size: [0.06, 0.095], alpha: 0.42, heatBias: 0 });
     const straight = spawnCount(4, dt, 'straight');
     for (let i = 0; i < straight; i += 1) emit({ kind: 'spark', x: cx + rand(-0.05, 0.05) * radius, y: baseY - radius * 0.3, vx: 0, vy: -0.9 * radius, life: rand(1.2, 1.6), size: 0.015 * radius, gravity: 0, alpha: 0.9, heatBias: 0 });
-    const pulse = 0.75 + 0.25 * Math.sin(env.seconds * 1.8);
+    const pulse = (0.75 + 0.25 * Math.sin(env.seconds * 1.8)) * B('star', 1);
     const turn = env.seconds * 0.15;
     return {
       buoyancy: 1.2,
@@ -1239,35 +1289,124 @@
     };
   }
 
+  // ---------- 燧火 ----------
+  function flint(ctx, base, env, dt) {
+    const { cx, baseY, radius } = env;
+    const power = B('strikePower', 1);
+    if (!typeState.nextStrike) typeState.nextStrike = env.seconds + 0.5;
+    if (env.seconds >= typeState.nextStrike) {
+      // 兩顆燧石在火的兩側互擊：火星朝中間濺出，落進火裡
+      typeState.strikeAt = env.seconds;
+      typeState.nextStrike = env.seconds + 2.3 * B('strikeEvery', 1) * rand(0.85, 1.15);
+      typeState.strikeY = baseY - radius * rand(0.36, 0.5);
+      for (const side of [-1, 1]) {
+        const sx = cx + side * radius * 0.52;
+        const sy = typeState.strikeY + rand(-0.04, 0.04) * radius;
+        const n = Math.round(rand(11, 17) * power);
+        for (let i = 0; i < n; i += 1) {
+          emit({ kind: 'spark', x: sx, y: sy, vx: -side * rand(0.55, 1.25) * radius * Math.sqrt(power), vy: rand(-0.45, 0.1) * radius, life: rand(0.45, 0.8), size: rand(0.013, 0.024) * radius, gravity: 1.7, alpha: 1, heatBias: 0 });
+        }
+      }
+    }
+    const since = typeState.strikeAt ? env.seconds - typeState.strikeAt : 9;
+    const flash = Math.max(0, 1 - since / 0.16);
+    // 火星飛進火裡（約 0.2 秒後）火才猛地旺起來，再慢慢回穩
+    const kindle = since < 0.2 ? 0 : Math.min(1, (since - 0.2) / 0.12) * Math.max(0, 1 - (since - 0.32) / 1.1);
+    for (const side of [-1, 1]) {
+      // 兩簇火苗從左右燒起、往中間靠攏，在上方合成一道火
+      flameBody(env, dt, {
+        rate: 70 * (1 + 1.1 * kindle * power), spread: 0.035, x: cx + side * radius * 0.14,
+        rise: [0.4, 0.62 + 0.2 * kindle], life: [0.6, 0.95], size: [0.06, 0.095], key: `flint${side}`,
+        extra: () => ({ vx: -side * rand(0.03, 0.08) * radius })
+      });
+    }
+    return {
+      buoyancy: 1.15,
+      turbulence: 0.6,
+      before: (c) => {
+        if (flash > 0) {
+          for (const side of [-1, 1]) coreGlow(c, cx + side * radius * 0.52, typeState.strikeY, radius * 0.14, [255, 250, 225], 0.75 * flash);
+        }
+        if (kindle > 0) coreGlow(c, cx, baseY - radius * 0.25, radius * 0.4, env.colors.light, 0.28 * kindle * Math.min(1.5, power));
+      }
+    };
+  }
+
   // ---------- 主流程 ----------
   const TYPES = {
     ember, azure, dream, forest, spark,
     rainbow, frost, thunder, tide,
     heart, echo, 'blue-party': blueParty, dawn,
     dark, 'pure-spark': pureSpark,
-    moon, phoenix, sakura, galaxy, aurora
+    moon, phoenix, sakura, galaxy, aurora, flint
   };
   let lastColors = null;
 
+  /** 變體共用的燒法：從正在燒的火上迸出火星、飄出餘燼、滴下熔滴或露珠、冒出煙。 */
+  function variantExtras(env, dt) {
+    const { radius } = env;
+    const burning = [];
+    for (const p of particles) {
+      if (FIRE_KINDS.has(p.kind) && p.age / p.life > 0.15 && p.age / p.life < 0.75) burning.push(p);
+    }
+    if (burning.length < 4) return;
+    const pick = () => burning[Math.floor(Math.random() * burning.length)];
+    const sparks = spawnCount(B('sparks', 0), dt, 'v-sparks');
+    for (let i = 0; i < sparks; i += 1) {
+      const p = pick();
+      burstSparks(env, p.x, p.y, 1, { speed: [0.5, 1.05], spreadAngle: 0.3, gravity: 1.1, life: [0.5, 0.95] });
+    }
+    const meteors = spawnCount(B('meteors', 0), dt, 'v-meteors');
+    for (let i = 0; i < meteors; i += 1) {
+      const p = pick();
+      const side = Math.random() < 0.5 ? -1 : 1;
+      emit({ kind: 'spark', x: p.x, y: p.y, vx: side * rand(0.7, 1.1) * radius, vy: -rand(0.5, 0.8) * radius, life: rand(0.9, 1.3), size: rand(0.02, 0.03) * radius, gravity: 0.9, alpha: 1, heatBias: 0 });
+    }
+    const emberCap = B('embers', 0);
+    if (emberCap && particles.filter((q) => q.kind === 'mote').length < emberCap + 6 && spawnCount(emberCap * 0.45, dt, 'v-embers')) {
+      const p = pick();
+      emitMote(env, p.x, p.y, { life: [2.2, 3.6], lift: 0.08, alpha: 0.9, heatBias: 0.12, blink: B('emberBlink', false) });
+    }
+    const drips = spawnCount(B('drips', 0), dt, 'v-drips');
+    for (let i = 0; i < drips; i += 1) {
+      const p = pick();
+      emit({ kind: 'spark', x: p.x, y: p.y, vx: rand(-0.05, 0.05) * radius, vy: rand(-0.12, 0.02) * radius, life: rand(0.9, 1.3), size: rand(0.022, 0.032) * radius, gravity: 0.95, alpha: 0.95, heatBias: 0.05 });
+    }
+    const smoke = spawnCount(B('smoke', 0), dt, 'v-smoke');
+    for (let i = 0; i < smoke; i += 1) {
+      const p = burning.reduce((top, q) => (q.y < top.y ? q : top), pick());
+      emit({ kind: 'shadow', x: p.x + rand(-0.04, 0.04) * radius, y: p.y - radius * 0.05, vx: rand(-0.03, 0.03) * radius, vy: -rand(0.18, 0.3) * radius, life: rand(1.4, 2.1), size: rand(0.1, 0.15) * radius, stretch: 1, alpha: 0.32, buoyancy: 0.25, turbulence: 0.7, damping: 1.1 });
+    }
+  }
+
   function draw(type, ctx, env) {
+    const realNow = env.time;
     if (type !== currentType) {
       particles.length = 0;
       currentType = type;
       lastTime = 0;
+      clock = realNow / 1000;
       carries.clear();
       arcs.length = 0;
       sprouts.length = 0;
       typeState = {};
     }
-    const now = env.time;
-    const dt = Math.min(0.08, Math.max(0.001, lastTime ? (now - lastTime) / 1000 : 1 / 30));
-    lastTime = now;
-    env.seconds = now / 1000;
+    burn = (env.variant && window.firePassVariantBurn?.(env.variant)) || NEUTRAL;
+    // 變體的快慢：時間本身跑得快或慢，火的動作與各種循環一起變
+    const tempo = B('tempo', 1);
+    const realDt = Math.min(0.08, Math.max(0.001, lastTime ? (realNow - lastTime) / 1000 : 1 / 30));
+    lastTime = realNow;
+    const dt = realDt * tempo;
+    clock += dt;
+    env.time = clock * 1000;
+    env.seconds = clock;
+    env.sway = B('sway', 0) ? B('sway', 0) * Math.sin((clock / B('swayPeriod', 3)) * TAU) : 0;
     lastColors = env.colors;
     ensureSprites(env.colors);
 
     const base = ctx.getTransform();
     const config = TYPES[type](ctx, base, env, dt) || {};
+    if (burn !== NEUTRAL) variantExtras(env, dt);
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -1299,7 +1438,7 @@
       const t = p.age / p.life;
       if (p.kind === 'fire' || p.kind === 'vortex' || p.kind === 'spark') drawSpriteParticle(ctx, base, p, t);
       else if (p.kind === 'prism') {
-        const hue = ((((env.baseY - p.y) / (env.radius * 1.3)) * 0.85 + env.seconds * 0.12) % 1 + 1) % 1;
+        const hue = ((((env.baseY - p.y) / (env.radius * 1.3)) * 0.85 + env.seconds * 0.12 * B('spectrum', 1)) % 1 + 1) % 1;
         drawSpriteParticle(ctx, base, p, t, rainbowSprites[Math.floor(hue * rainbowSprites.length) % rainbowSprites.length]);
       } else if (p.kind === 'mote') drawMote(ctx, base, p, t);
     }

@@ -17,7 +17,7 @@
   const VARIANTS = {
     ember: [
       { id: 'ember-corona', label: '日冕', chance: .22, style: 'a', glow: '255,215,112', hue: 5, speed: 3.1, ringSpeed: 3.35, flashSpeed: 2.42, scale: 1.035, brightness: 1.18, saturate: 1.08 },
-      { id: 'ember-amber', label: '琥珀', chance: .11, style: 'b', glow: '255,145,72', hue: -9, speed: 2.45, ringSpeed: 2.65, flashSpeed: 1.76, scale: 1.055, brightness: 1.22, saturate: 1.18 },
+      { id: 'ember-amber', label: '琥珀', chance: .11, style: 'b', glow: '255,145,72', hue: 7, speed: 2.45, ringSpeed: 2.65, flashSpeed: 1.76, scale: 1.055, brightness: 1.22, saturate: 1.18 },
       { id: 'ember-blaze', label: '熾陽', chance: .08, style: 'halo', glow: '255,190,90', hue: -3, speed: 2.9, ringSpeed: 3.2, flashSpeed: 2.3, scale: 1.04, brightness: 1.24, saturate: 1.1 },
       { id: 'ember-magma', label: '熔心', chance: .05, style: 'ripple', glow: '255,120,60', hue: -14, speed: 2.6, ringSpeed: 2.2, flashSpeed: 2.0, scale: 1.05, brightness: 1.16, saturate: 1.25 }
     ],
@@ -106,8 +106,82 @@
     aurora: [
       { id: 'aurora-north', label: '北境', chance: .15, style: 'a', glow: '120,255,200', hue: -10, speed: 3.6, ringSpeed: 3.9, flashSpeed: 2.7, scale: 1.03, brightness: 1.16, saturate: 1.08 },
       { id: 'aurora-phantom', label: '幻光', chance: .07, style: 'b', glow: '170,120,255', hue: 14, speed: 3.0, ringSpeed: 3.25, flashSpeed: 2.2, scale: 1.04, brightness: 1.2, saturate: 1.16 }
+    ],
+    // 燧火的變體由伺服器在擦出火時決定（server.js FLINT_VARIANTS），這裡只負責顯示
+    flint: [
+      { id: 'flint-steel', label: '火鐮', chance: .2, style: 'sparkle', glow: '255,226,150', hue: 6, speed: 2.4, ringSpeed: 2.6, flashSpeed: 1.8, scale: 1.04, brightness: 1.2, saturate: 1.08 },
+      { id: 'flint-tinder', label: '火絨', chance: .1, style: 'halo', glow: '255,150,90', hue: -8, speed: 3.4, ringSpeed: 3.7, flashSpeed: 2.6, scale: 1.03, brightness: 1.14, saturate: 1.16 }
     ]
   };
+
+  // 每個變體「怎麼燒」：火的高矮寬窄、快慢、亂流、火星、煙與餘燼，以及各種火自己的特色（themed-fire.js 讀取）。
+  // 不是在火上加裝飾，而是同一種火換一種燒法；note 會顯示在火種卡片上。
+  const PROFILES = {
+    'ember-corona': { note: '火拉得又高又亮，火冠往上竄，不時迸出火星', burn: { height: 1.35, width: 0.8, cool: -0.1, sparks: 4, flicker: 1.25 } },
+    'ember-amber': { note: '火燒得低而溫，沉成琥珀色，慢慢飄出餘燼', burn: { height: 0.78, width: 1.25, cool: 0.2, tempo: 0.72, turbulence: 0.55, embers: 7 } },
+    'ember-blaze': { note: '火勢猛烈、往兩側翻騰不止，像正午的烈日', burn: { density: 1.6, width: 1.45, height: 1.05, size: 1.15, turbulence: 2.3, flicker: 1.8, sparks: 8, cool: -0.08 } },
+    'ember-magma': { note: '火壓得低而厚，像熔岩一陣陣湧動，滴下熔滴、冒出黑煙', burn: { height: 0.62, width: 1.45, size: 1.25, cool: 0.24, pulse: 0.32, pulsePeriod: 2.6, smoke: 9, drips: 3, turbulence: 0.7 } },
+    'azure-gale': { note: '風更急，火舌被甩得左右狂舞', burn: { tempo: 1.3, gust: 1.5, turbulence: 1.35 } },
+    'azure-comet': { note: '火被拉成細長的一道，火星像流星往上拖曳', burn: { height: 1.4, width: 0.7, gust: 0.6, sparks: 9, turbulence: 0.7 } },
+    'azure-cyclone': { note: '火被旋風捲著，忽左忽右地打轉', burn: { gust: 0.8, sway: 0.9, swayPeriod: 1.3, turbulence: 1.6, flicker: 1.5 } },
+    'azure-clearsky': { note: '風停了，火筆直而清透地往上燒', burn: { gust: 0.18, tempo: 0.8, turbulence: 0.5, height: 1.1, cool: -0.06 } },
+    'dream-moonveil': { note: '火更慢、更寬，像一層垂下的月光帷幕', burn: { tempo: 0.68, width: 1.45, height: 0.85, size: 1.2, cool: 0.1 } },
+    'dream-stardust': { note: '餘燼化成滿天星塵，在火的四周閃爍遊走', burn: { embers: 14, emberBlink: true, sparks: 2 } },
+    'dream-starlit': { note: '火團升得更高，周圍的餘燼一明一滅', burn: { tempo: 0.85, height: 1.25, embers: 9, emberBlink: true } },
+    'dream-drift': { note: '火團輕飄飄地隨氣流左右浮動，比原本更慢', burn: { tempo: 0.6, sway: 0.45, swayPeriod: 5, height: 1.2, size: 0.9 } },
+    'forest-moss': { note: '火貼著地面蔓延，像苔蘚一樣又低又密', burn: { height: 0.75, width: 1.35, cool: 0.1, density: 1.2, sprouts: 0.6, embers: 4 } },
+    'forest-sprout': { note: '火枝冒得又多又快，像春天一齊抽芽', burn: { sprouts: 1.9, tempo: 1.15, height: 1.1 } },
+    'forest-firefly': { note: '林間飄出一閃一閃的螢火蟲餘燼', burn: { tempo: 0.9, fireflies: 1 } },
+    'forest-vida': { note: '火枝長得更茂盛、分岔更多', burn: { sprouts: 1.45, density: 1.2, branchWidth: 1.2 } },
+    'forest-dew': { note: '清晨的火，安靜清透，火尖凝出會滴落的露珠火光', burn: { cool: -0.06, turbulence: 0.5, tempo: 0.85, drips: 4 } },
+    'forest-ancient': { note: '火枝長得慢而粗壯，像百年古樹', burn: { tempo: 0.7, size: 1.2, branchWidth: 1.8, sprouts: 0.75, cool: 0.12 } },
+    'spark-drift': { note: '少了劈啪聲，火星化成棉絮般的餘燼慢慢飄走', burn: { pops: 0.4, embers: 12, tempo: 0.85 } },
+    'spark-flare': { note: '每一次迸裂都更猛，火星炸得又多又遠', burn: { popPower: 2.2, density: 1.2, flicker: 1.4 } },
+    'spark-meteor': { note: '火星劃出長長的弧線，像流星一樣掠過', burn: { meteors: 2.5, pops: 0.7 } },
+    'spark-gemini': { note: '火分成左右兩簇，輪流迸出火星', burn: { twin: 0.15, width: 0.75 } },
+    'rainbow-prism': { note: '光譜往上爬得更快，火尖迸出彩色火星', burn: { spectrum: 2.2, sparks: 5 } },
+    'rainbow-aurora': { note: '火燒得更高，像極光一樣緩緩擺動、色帶慢慢流', burn: { spectrum: 0.5, sway: 0.5, swayPeriod: 4, height: 1.25, tempo: 0.8 } },
+    'frost-glacier': { note: '寒氣更重，火被壓低成一片冰河', burn: { mist: 2.4, crystals: 0.5, height: 0.78, width: 1.3, tempo: 0.8 } },
+    'frost-snowglint': { note: '冰晶凝結得特別多，閃閃發亮', burn: { crystals: 2.8, height: 1.15, sparks: 3, cool: -0.06 } },
+    'thunder-storm': { note: '放電更頻繁，電弧在火上亂竄', burn: { strikes: 2.2, arcs: 1.7, turbulence: 1.4 } },
+    'thunder-skybreak': { note: '很久才劈一次，但一劈就是貫穿天空的巨雷', burn: { strikes: 0.6, boltSize: 1.6, arcs: 0.6, height: 1.2 } },
+    'tide-seafoam': { note: '浪更碎，浪頭不斷捲起火的浪花', burn: { spray: 2.6, waves: 1.25, tempo: 1.15 } },
+    'tide-deepsea': { note: '深海般平靜，浪又慢又低，月光路更亮', burn: { waves: 0.65, spray: 0.3, tempo: 0.7, cool: 0.15, moonlight: 1.7 } },
+    'heart-blush': { note: '心跳慢下來，火緣柔柔地搏動，飄出微醺的餘燼', burn: { beat: 0.55, tempo: 0.82, embers: 6 } },
+    'heart-vow': { note: '心跳更強更快，每一下都把火往上推', burn: { beat: 1.7, tempo: 1.15, sparks: 4, height: 1.15 } },
+    'echo-resonance': { note: '回聲不只三圈，一圈接一圈地共鳴', burn: { rings: 5 } },
+    'echo-afterglow': { note: '火環擴散得很慢，餘音久久不散', burn: { ringSpeed: 0.55, ringLife: 1.7, tempo: 0.85 } },
+    'blue-party-strobe': { note: '節拍加快，彩屑火花灑得更多', burn: { tempo: 1.3, confetti: 2 } },
+    'blue-party-neon': { note: '小火像霓虹燈管一樣又高又穩地跟著節拍亮起', burn: { tempo: 0.85, height: 1.3, turbulence: 0.45, cool: -0.05 } },
+    'dawn-sunrise': { note: '太陽更大、更金黃，光芒也更長', burn: { sunSize: 1.35, cool: -0.06 } },
+    'dawn-rosy': { note: '日出更慢，地平線燒得更紅、更久', burn: { tempo: 0.72, horizon: 2, cool: 0.15 } },
+    'dark-abyss': { note: '黑火更濃、更沉，像深不見底的深淵', burn: { shadow: 1.6, height: 0.8, tempo: 0.8 } },
+    'dark-eclipse': { note: '黑火燒得更高，紫色餘燼飄得到處都是', burn: { shadow: 0.8, height: 1.25, embers: 10, flicker: 1.3 } },
+    'pure-spark-sacred': { note: '火心的星芒更大更亮，火焰更安定', burn: { star: 1.45, tempo: 0.85 } },
+    'pure-spark-nova': { note: '火心像恆星一樣脈動，每次脈動都噴出火星', burn: { pulse: 0.35, pulsePeriod: 1.6, star: 1.2, sparks: 6, density: 1.2 } },
+    'moon-full': { note: '月亮大部分時間都是滿的，火環燒得完整', burn: { fullness: 2.6 } },
+    'moon-new': { note: '月亮只盈到一彎細細的月牙，暗面飄著餘燼', burn: { fullness: 0.55, tempo: 0.8, embers: 6 } },
+    'phoenix-rebirth': { note: '涅槃來得更頻繁，一次次燒成餘燼又猛然復燃', burn: { tempo: 1.5, sparks: 4 } },
+    'phoenix-crimson': { note: '火翼更大、拍得更有力', burn: { wings: 1.5 } },
+    'sakura-night': { note: '夜裡的櫻火，風輕，花瓣慢慢地飄', burn: { petals: 0.6, gust: 0.5, tempo: 0.75, cool: 0.1 } },
+    'sakura-haze': { note: '風大了，花瓣餘燼一陣陣吹滿整個畫面', burn: { petals: 2.3, gust: 1.4, size: 1.1 } },
+    'galaxy-milkyway': { note: '火旋得更慢、更寬，像一整條銀河', burn: { spin: 0.65, funnel: 1.3 } },
+    'galaxy-comet': { note: '轉得更快，不時甩出拖著長尾的彗星火', burn: { spin: 1.4, meteors: 1.5 } },
+    'aurora-north': { note: '光幕摺得更深，流動緩慢而壯闊', burn: { fold: 1.6, tempo: 0.8 } },
+    'flint-steel': { note: '每一次擊打都濺出一大把火星，火被打得又高又亮', burn: { strikePower: 1.9, strikeEvery: 0.7, height: 1.15, density: 0.85, cool: 0.06 } },
+    'flint-tinder': { note: '火星落在火絨上慢慢引燃，火燒得低而柔、餘燼不斷', burn: { strikePower: 0.6, tempo: 0.8, height: 0.8, width: 1.3, embers: 8, cool: 0.14 } },
+    'aurora-phantom': { note: '光幕流動得更快，忽明忽暗像幻影', burn: { tempo: 1.4, flicker: 1.6, phantom: 1 } }
+  };
+  const OTHERWORLD = { note: '顏色翻轉成互補色，像另一個世界的火', burn: {} };
+  // 顏色差異放大，讓變體一眼看得出來（亮度保持在 App 圖示能對得上的範圍）。
+  const PALE = new Set(['azure-clearsky', 'frost-snowglint', 'sakura-haze', 'forest-dew', 'dream-drift']);
+  for (const choices of Object.values(VARIANTS)) {
+    for (const choice of choices) {
+      choice.hue = Math.max(-34, Math.min(34, Math.round(choice.hue * 1.9)));
+      choice.saturate = PALE.has(choice.id) ? 0.82 : Math.round((1 + (choice.saturate - 1) * 1.9) * 100) / 100;
+      choice.brightness = Math.min(1.3, choice.brightness);
+    }
+  }
 
   for (const [type, choices] of Object.entries(VARIANTS)) {
     const source = choices[0];
@@ -152,12 +226,29 @@
     #flameCard[data-flame-variant-style="otherworld"]{filter:hue-rotate(180deg) saturate(1.1) brightness(1.03)!important}
     #flameCard[data-flame-variant]{border-color:rgba(var(--variant-glow),.28)!important;box-shadow:0 0 0 1px rgba(var(--variant-glow),.07),0 0 25px rgba(var(--variant-glow),.1),inset 0 0 20px rgba(var(--variant-glow),.04)!important}
     #flameCard[data-flame-variant] #flameSigil{text-shadow:0 0 7px rgba(var(--variant-glow),.58),0 0 19px rgba(var(--variant-glow),.3)}
+    .flame-variant-note{margin:.35rem 0 0;font-size:.82rem;line-height:1.45;color:rgb(var(--variant-glow,255,214,140));text-shadow:0 0 10px rgba(var(--variant-glow,255,214,140),.35)}
+    .flame-variant-note[hidden]{display:none}
+    .flame-variant-note b{font-weight:700;margin-right:.3em}
     @keyframes variant-orbit{from{transform:translate(-50%,-50%) rotate(0deg) scale(var(--variant-scale))}to{transform:translate(-50%,-50%) rotate(360deg) scale(var(--variant-scale))}}
     @keyframes variant-ripple{0%{opacity:.95;transform:translate(-50%,-50%) scale(.82)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.42)}}
     @keyframes variant-breathe{0%,100%{opacity:.38;transform:translate(-50%,-50%) scale(.88)}50%{opacity:.92;transform:translate(-50%,-50%) scale(1.13)}}
     @keyframes variant-flash{0%,100%{opacity:.24;transform:translate(-50%,-50%) scale(.86)}45%{opacity:.85;transform:translate(-50%,-50%) scale(1.08)}55%{opacity:.38;transform:translate(-50%,-50%) scale(.96)}70%{opacity:1;transform:translate(-50%,-50%) scale(1.16)}}
   `;
   document.head.appendChild(style);
+
+  const profileOf = (id) => {
+    if (!id) return null;
+    if (PROFILES[id]) return PROFILES[id];
+    return /-otherworld$/.test(id) ? OTHERWORLD : null;
+  };
+  // 給 themed-fire.js 讀取：這個變體的火要怎麼燒
+  window.firePassVariantBurn = (id) => profileOf(id)?.burn || null;
+
+  const noteNode = document.createElement('p');
+  noteNode.id = 'flameVariantNote';
+  noteNode.className = 'flame-variant-note';
+  noteNode.hidden = true;
+  (descriptionNode?.parentElement || card).insertBefore(noteNode, descriptionNode?.nextSibling || null);
 
   const overlay = document.createElement('span');
   overlay.className = 'flame-variant-overlay';
@@ -252,6 +343,8 @@
     card.removeAttribute('data-flame-complementary');
     ['--variant-glow','--variant-hue','--variant-speed','--variant-ring-speed','--variant-flash-speed','--variant-scale','--variant-brightness','--variant-saturate'].forEach((property) => button.style.removeProperty(property));
     card.style.removeProperty('--variant-glow');
+    noteNode.hidden = true;
+    noteNode.textContent = '';
   }
 
   function applyVariantUi(rawFlame) {
@@ -289,6 +382,16 @@
     button.style.setProperty('--variant-brightness', String(fx.brightness || 1));
     button.style.setProperty('--variant-saturate', String(fx.saturate || 1));
     card.style.setProperty('--variant-glow', fx.glow || '255,200,120');
+    const profile = profileOf(flame.variantId);
+    if (profile?.note) {
+      noteNode.replaceChildren();
+      const label = document.createElement('b');
+      label.textContent = `變體・${flame.variantLabel || ''}`;
+      noteNode.append(label, profile.note);
+      noteNode.hidden = false;
+    } else {
+      noteNode.hidden = true;
+    }
 
     if (badge && flame.rarity) {
       badge.hidden = false;
