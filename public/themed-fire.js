@@ -14,7 +14,7 @@
 //   櫻吹雪火：火被一陣陣的風吹彎，火尖剝落成花瓣形狀的餘燼，邊飄邊冷卻。
 //   星河火：火旋風，火焰繞著中心越轉越快，從頂端甩出星點般的火花。
 //   極光火：火向上燒成一片片垂直的火幕，摺痕左右流動、顏色橫向漸變。
-//   燧火：兩簇火苗彼此靠攏、合成一道火；兩側不時像敲燧石一樣擦出一把火星，火星落進火裡讓火猛地旺一下。
+//   燧火：一股完整的火，白熱火心、溫暖外焰、火根透藍光；兩側像敲燧石一樣擦出火星，火星落進火裡讓火猛地竄高。
 // 由 persistent-flame.js 在同一個畫布上呼叫，因此變體濾鏡、融合火顏色與 App 圖示都保持一致。
 
 (() => {
@@ -121,9 +121,9 @@
   const rand = (min, max) => min + Math.random() * (max - min);
 
   function drawSpriteParticle(ctx, base, p, t, spriteOverride = null) {
-    const heat = Math.min(1, 0.1 + t * 0.95 + p.heatBias);
+    const heat = Math.max(0, Math.min(1, 0.1 + t * 0.95 + p.heatBias));
     const sprite = spriteOverride || sprites[Math.min(RAMP_STEPS - 1, Math.floor(heat * (RAMP_STEPS - 1)))];
-    const fadeIn = Math.min(1, t / 0.08);
+    const fadeIn = Math.min(1, t / (p.fadeIn || 0.08));
     const alpha = fadeIn * (1 - t) ** 1.25 * p.alpha;
     if (alpha <= 0.01) return;
     const size = p.size * (0.75 + 0.7 * Math.sin(Math.min(t, 0.92) / 0.92 * Math.PI * 0.5 + 0.3)) * (1 - t * 0.35);
@@ -1290,44 +1290,68 @@
   }
 
   // ---------- 燧火 ----------
+  /**
+   * 燧火：一股完整的火。白熱的火心包在溫暖的外焰裡，火根透著燃料剛點著時的藍光，火尖輕輕搖曳。
+   * 兩側不時像敲燧石一樣互擊，火星朝火飛去；火星落進火裡，火會猛地竄高、變亮，再慢慢回穩。
+   */
   function flint(ctx, base, env, dt) {
     const { cx, baseY, radius } = env;
     const power = B('strikePower', 1);
     if (!typeState.nextStrike) typeState.nextStrike = env.seconds + 0.5;
     if (env.seconds >= typeState.nextStrike) {
-      // 兩顆燧石在火的兩側互擊：火星朝中間濺出，落進火裡
       typeState.strikeAt = env.seconds;
-      typeState.nextStrike = env.seconds + 2.3 * B('strikeEvery', 1) * rand(0.85, 1.15);
-      typeState.strikeY = baseY - radius * rand(0.36, 0.5);
+      typeState.nextStrike = env.seconds + 2.4 * B('strikeEvery', 1) * rand(0.85, 1.15);
+      typeState.strikeY = baseY - radius * rand(0.3, 0.42);
       for (const side of [-1, 1]) {
-        const sx = cx + side * radius * 0.52;
-        const sy = typeState.strikeY + rand(-0.04, 0.04) * radius;
-        const n = Math.round(rand(11, 17) * power);
+        const sx = cx + side * radius * 0.5;
+        const sy = typeState.strikeY + rand(-0.03, 0.03) * radius;
+        const n = Math.round(rand(10, 15) * power);
         for (let i = 0; i < n; i += 1) {
-          emit({ kind: 'spark', x: sx, y: sy, vx: -side * rand(0.55, 1.25) * radius * Math.sqrt(power), vy: rand(-0.45, 0.1) * radius, life: rand(0.45, 0.8), size: rand(0.013, 0.024) * radius, gravity: 1.7, alpha: 1, heatBias: 0 });
+          // 火星朝火的根部飛去，劃出一道往下彎的弧
+          emit({ kind: 'spark', x: sx, y: sy, vx: -side * rand(0.7, 1.25) * radius * Math.sqrt(power), vy: -rand(0.05, 0.4) * radius, life: rand(0.38, 0.62), size: rand(0.012, 0.022) * radius, gravity: 1.9, alpha: 1, heatBias: 0 });
         }
       }
     }
     const since = typeState.strikeAt ? env.seconds - typeState.strikeAt : 9;
-    const flash = Math.max(0, 1 - since / 0.16);
-    // 火星飛進火裡（約 0.2 秒後）火才猛地旺起來，再慢慢回穩
-    const kindle = since < 0.2 ? 0 : Math.min(1, (since - 0.2) / 0.12) * Math.max(0, 1 - (since - 0.32) / 1.1);
-    for (const side of [-1, 1]) {
-      // 兩簇火苗從左右燒起、往中間靠攏，在上方合成一道火
-      flameBody(env, dt, {
-        rate: 70 * (1 + 1.1 * kindle * power), spread: 0.035, x: cx + side * radius * 0.14,
-        rise: [0.4, 0.62 + 0.2 * kindle], life: [0.6, 0.95], size: [0.06, 0.095], key: `flint${side}`,
-        extra: () => ({ vx: -side * rand(0.03, 0.08) * radius })
-      });
+    const flash = Math.max(0, 1 - since / 0.14);
+    const kindle = since < 0.22 ? 0 : Math.min(1, (since - 0.22) / 0.1) * Math.max(0, 1 - (since - 0.32) / 1.2);
+    const boost = kindle * power;
+    // 火尖輕輕地搖：越往上擺得越多，火根不動
+    const sway = Math.sin(env.seconds * 1.25) * 0.55 + Math.sin(env.seconds * 2.7 + 1.1) * 0.25;
+    // 外焰：寬、暖、半透明，給火整體的形狀
+    flameBody(env, dt, { rate: 92 * (1 + 0.8 * boost), spread: 0.085, y: baseY - radius * 0.02, rise: [0.45, 0.7 + 0.24 * boost], life: [0.72, 1.02], size: [0.08, 0.12], stretch: 2.1, alpha: 0.27, heatBias: 0.26, key: 'flint-outer', extra: () => ({ fadeIn: 0.24 }) });
+    // 火心：窄而白熱，在外焰裡面
+    // 火心從火根上方一點開始燒，下面留給藍色的火根
+    flameBody(env, dt, { rate: 58 * (1 + 0.9 * boost), spread: 0.026, y: baseY - radius * 0.08, rise: [0.4, 0.56 + 0.2 * boost], life: [0.4, 0.6], size: [0.045, 0.068], stretch: 2.3, alpha: 0.42, heatBias: 0.03, key: 'flint-core', extra: () => ({ fadeIn: 0.3 }) });
+    // 火尖偶爾飄起一粒餘燼；剛點著時更多
+    if (Math.random() < dt * (1 + 4 * kindle)) {
+      burstSparks(env, cx + rand(-0.03, 0.03) * radius, baseY - radius * (0.72 + 0.25 * boost), 1, { speed: [0.14, 0.3], spreadAngle: 0.14, gravity: -0.06, life: [1.1, 1.7], size: [0.01, 0.016] });
     }
     return {
-      buoyancy: 1.15,
-      turbulence: 0.6,
+      buoyancy: 1.2,
+      turbulence: 0.42,
+      wind: (p, e) => sway * e.radius * 0.6 * Math.max(0, (e.baseY - p.y) / e.radius) ** 1.6,
       before: (c) => {
+        // 火的暖光暈
+        coreGlow(c, cx, baseY - radius * 0.38, radius * (0.55 + 0.12 * boost), env.colors.primary, 0.1 + 0.08 * boost);
+        // 火根的藍光：燃料剛點著、燒得最完全的地方
+        // 用火本身的暗色往藍色帶，異界等變色時一起變
+        const blue = mix(env.colors.dark, [40, 110, 255], 0.75);
+        const flick = 0.85 + 0.15 * Math.sin(env.seconds * 7.3);
+        coreGlow(c, cx, baseY + radius * 0.03, radius * 0.2, blue, 0.6 * flick);
+        // 碗狀的藍色火根：橫向拉寬的柔光，包住火的底部
+        c.save();
+        c.translate(cx, baseY - radius * 0.005);
+        c.scale(1.9, 0.62);
+        coreGlow(c, 0, 0, radius * 0.085, mix(blue, [90, 170, 255], 0.45), 0.95 * flick);
+        c.restore();
         if (flash > 0) {
-          for (const side of [-1, 1]) coreGlow(c, cx + side * radius * 0.52, typeState.strikeY, radius * 0.14, [255, 250, 225], 0.75 * flash);
+          for (const side of [-1, 1]) {
+            coreGlow(c, cx + side * radius * 0.5, typeState.strikeY, radius * 0.12, [255, 250, 225], 0.8 * flash);
+            coreGlow(c, cx + side * radius * 0.5, typeState.strikeY, radius * 0.035, [255, 255, 255], flash);
+          }
         }
-        if (kindle > 0) coreGlow(c, cx, baseY - radius * 0.25, radius * 0.4, env.colors.light, 0.28 * kindle * Math.min(1.5, power));
+        if (kindle > 0) coreGlow(c, cx, baseY - radius * 0.22, radius * 0.34, env.colors.light, 0.26 * Math.min(1.6, boost));
       }
     };
   }

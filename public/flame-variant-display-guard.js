@@ -78,11 +78,22 @@
     response.clone().json().then((payload) => {
       const flame = payload?.state?.current?.flame || payload?.current?.flame || payload?.flame;
       if (!flame) return;
-      remember(flame.displayName || flame.name);
+      follow(flame);
       [0, 30, 120, 360].forEach((delay) => setTimeout(queueRestore, delay));
     }).catch(() => {});
     return response;
   };
+
+  // 換成沒有變體的火（例如融合火分開、接到一般的火）時，不能再把舊的變體名稱寫回去。
+  function follow(flame) {
+    const name = String(flame?.displayName || flame?.name || '').trim();
+    if (isVariantName(name)) remember(name);
+    else activeVariantName = '';
+  }
+  window.addEventListener('firepass:flame', (event) => {
+    if (event.detail?.flame) follow(event.detail.flame);
+    else clear();
+  });
 
   remember(nameNode.textContent);
 })();
