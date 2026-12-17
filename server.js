@@ -541,9 +541,17 @@ const mimeTypes = {
   '.ico': 'image/x-icon'
 };
 
-function serveStatic(res, pathname) {
+function serveStatic(res, pathname, fingerprinted = false) {
   const decoded = decodeURIComponent(pathname);
   const requested = decoded === '/' ? '/index.html' : decoded;
+  if (requested === '/index.html') {
+    res.writeHead(200, { 'Content-Type': mimeTypes['.html'], 'Cache-Control': 'no-cache' });
+    return res.end(STAMPED_INDEX);
+  }
+  if (requested === '/service-worker.js') {
+    res.writeHead(200, { 'Content-Type': mimeTypes['.js'], 'Cache-Control': 'no-cache' });
+    return res.end(STAMPED_SERVICE_WORKER);
+  }
   const safePath = path.normalize(requested).replace(/^(\.\.[/\\])+/, '');
   const filePath = path.join(PUBLIC_DIR, safePath);
 
@@ -551,12 +559,8 @@ function serveStatic(res, pathname) {
 
   fs.stat(filePath, (statError, stats) => {
     if (statError || !stats.isFile()) {
-      const fallback = path.join(PUBLIC_DIR, 'index.html');
-      return fs.readFile(fallback, (fallbackError, data) => {
-        if (fallbackError) return text(res, 404, 'Not found');
-        res.writeHead(200, { 'Content-Type': mimeTypes['.html'], 'Cache-Control': 'no-cache' });
-        res.end(data);
-      });
+      res.writeHead(200, { 'Content-Type': mimeTypes['.html'], 'Cache-Control': 'no-cache' });
+      return res.end(STAMPED_INDEX);
     }
 
     fs.readFile(filePath, (error, data) => {
@@ -564,7 +568,7 @@ function serveStatic(res, pathname) {
       const ext = path.extname(filePath).toLowerCase();
       res.writeHead(200, {
         'Content-Type': mimeTypes[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600'
+        'Cache-Control': ext === '.html' ? 'no-cache' : fingerprinted ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'
       });
       res.end(data);
     });
@@ -572,6 +576,7 @@ function serveStatic(res, pathname) {
 }
 
 // 前端版本：所有 public 檔案內容的雜湊。部署了新的前端，版本就會改變，手機會自動更新。
+const FILE_HASHES = new Map(); // '/app.js' → 內容雜湊，用來自動替換網址上的 ?v=
 const CLIENT_VERSION = (() => {
   const hash = crypto.createHash('sha1');
   const walk = (dir) => {
@@ -579,8 +584,11 @@ const CLIENT_VERSION = (() => {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
       else {
+        const content = fs.readFileSync(full);
         hash.update(entry.name);
-        hash.update(fs.readFileSync(full));
+        hash.update(content);
+        const webPath = `/${path.relative(PUBLIC_DIR, full).split(path.sep).join('/')}`;
+        FILE_HASHES.set(webPath, crypto.createHash('sha1').update(content).digest('hex').slice(0, 10));
       }
     }
   };
@@ -591,6 +599,29 @@ const CLIENT_VERSION = (() => {
   }
   return hash.digest('hex').slice(0, 12);
 })();
+
+// 自動加上內容指紋：只要檔案內容改了，網址就跟著改，手機一定會抓到最新版，
+// 不會再因為忘記手動改 ?v= 而一直用到舊的快取。
+function stampUrl(webPath, fallback) {
+  const fileHash = FILE_HASHES.get(webPath);
+  return fileHash ? `${webPath}?v=${fileHash}` : fallback;
+}
+
+function buildStampedIndex() {
+  const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  return Buffer.from(html.replace(/(src|href)="(\/[^"?#]+\.(?:js|css))(?:\?v=[^"]*)?"/g, (match, attr, webPath) => `${attr}="${stampUrl(webPath, webPath)}"`));
+}
+
+function buildStampedServiceWorker() {
+  let code = fs.readFileSync(path.join(PUBLIC_DIR, 'service-worker.js'), 'utf8');
+  code = code.replace(/const CACHE_NAME = '[^']*';/, `const CACHE_NAME = 'fire-passing-shell-${CLIENT_VERSION}';`);
+  // 只改「要預先快取的清單」，停用舊腳本的清單要保持原樣
+  code = code.replace(/const APP_SHELL = \[[\s\S]*?\];/, (block) => block.replace(/'(\/[^'?#]+\.(?:js|css))(?:\?v=[^']*)?'/g, (match, webPath) => `'${stampUrl(webPath, webPath)}'`));
+  return Buffer.from(code);
+}
+
+const STAMPED_INDEX = buildStampedIndex();
+const STAMPED_SERVICE_WORKER = buildStampedServiceWorker();
 
 const BASE_MANIFEST = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'manifest.webmanifest'), 'utf8'));
 
@@ -654,7 +685,7 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/flame-icon.png') return serveFlameIcon(res, url);
   if (req.method === 'GET' && url.pathname === '/manifest.webmanifest') return serveManifest(req, res, url);
-  return serveStatic(res, url.pathname);
+  return serveStatic(res, url.pathname, url.searchParams.has('v'));
 });
 
 setInterval(() => {
