@@ -21,7 +21,7 @@
   if (window.firePassThemedFire) return;
 
   const TAU = Math.PI * 2;
-  const MAX_PARTICLES = 420;
+  const MAX_PARTICLES = 480;
   const SPRITE_SIZE = 64;
   const RAMP_STEPS = 10;
 
@@ -36,6 +36,7 @@
   let typeState = {}; // 各火焰自己的計時器
   let rainbowSprites = null;
   let shadowSprite = null;
+  let crispSprites = null;
   // 變體的燒法（由 flame-variant-system.js 提供）；沒有變體時全部是預設值
   const NEUTRAL = Object.freeze({});
   let burn = NEUTRAL;
@@ -59,17 +60,17 @@
     });
   }
 
-  function makeSprite(rgb) {
+  // 柔的火團（外焰、煙、光）與邊緣較清楚的火團（火心、火舌：讓火有明確的輪廓）
+  const SOFT_STOPS = [[0, 0.9], [0.28, 0.48], [0.62, 0.11], [1, 0]];
+  const CRISP_STOPS = [[0, 0.95], [0.4, 0.78], [0.66, 0.3], [0.86, 0.05], [1, 0]];
+  function makeSprite(rgb, stops = SOFT_STOPS) {
     const canvas = document.createElement('canvas');
     canvas.width = SPRITE_SIZE;
     canvas.height = SPRITE_SIZE;
     const context = canvas.getContext('2d');
     const half = SPRITE_SIZE / 2;
     const gradient = context.createRadialGradient(half, half, 0, half, half, half);
-    gradient.addColorStop(0, rgba(rgb, 0.9));
-    gradient.addColorStop(0.28, rgba(rgb, 0.48));
-    gradient.addColorStop(0.62, rgba(rgb, 0.11));
-    gradient.addColorStop(1, rgba(rgb, 0));
+    for (const [at, alpha] of stops) gradient.addColorStop(at, rgba(rgb, alpha));
     context.fillStyle = gradient;
     context.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
     return canvas;
@@ -79,7 +80,9 @@
     const key = [colors.light, colors.primary, colors.secondary, colors.dark].map((rgb) => rgb.map((v) => v | 0).join(',')).join('|');
     if (key === spriteKey) return;
     spriteKey = key;
-    sprites = buildRamp(colors).map(makeSprite);
+    const ramp = buildRamp(colors);
+    sprites = ramp.map((rgb) => makeSprite(rgb));
+    crispSprites = ramp.map((rgb) => makeSprite(rgb, CRISP_STOPS));
     shadowSprite = makeSprite(mix(colors.dark, [0, 0, 0], 0.55));
   }
 
@@ -122,7 +125,7 @@
 
   function drawSpriteParticle(ctx, base, p, t, spriteOverride = null) {
     const heat = Math.max(0, Math.min(1, 0.1 + t * 0.95 + p.heatBias));
-    const sprite = spriteOverride || sprites[Math.min(RAMP_STEPS - 1, Math.floor(heat * (RAMP_STEPS - 1)))];
+    const sprite = spriteOverride || (p.crisp ? crispSprites : sprites)[Math.min(RAMP_STEPS - 1, Math.floor(heat * (RAMP_STEPS - 1)))];
     const fadeIn = Math.min(1, t / (p.fadeIn || 0.08));
     const alpha = fadeIn * (1 - t) ** 1.25 * p.alpha;
     if (alpha <= 0.01) return;
@@ -156,10 +159,65 @@
 
   // ---------- 共用的燃燒元件 ----------
   /** 一般火焰本體：從火底往上燒的火團。 */
+  /**
+   * 火焰本體。一般的火會長成真實火焰的層次：
+   *   外焰——寬、偏暖、半透明，決定火的輪廓；
+   *   火心——窄而白熱，從火根上方一點開始亮（火根本身較暗）；
+   *   火舌——火尖不時斷開一小截往上竄，很快熄掉。
+   * 並在火的下方留下隨火閃動的地面火光。layered: false 時只燒單層（黯火的火緣、燧火自己分層）。
+   */
   function flameBody(env, dt, options) {
+    const { kind = 'fire', layered = kind === 'fire' || kind === 'prism', core = 1 } = options;
+    if (!layered) {
+      flameLayer(env, dt, options);
+      return;
+    }
     const {
       rate, spread = 0.09, rise = [0.42, 0.64], life = [0.65, 1], size = [0.065, 0.105], stretch = 1.9,
-      alpha = 0.42, heatBias = 0.04, x = env.cx, y = env.baseY, key = 'body', kind = 'fire', extra = null
+      alpha = 0.42, heatBias = 0.04, y = env.baseY, key = 'body'
+    } = options;
+    const r = env.radius;
+    flameLayer(env, dt, {
+      ...options, key: `${key}:outer`, rate: rate * 0.62, spread: spread * 1.2,
+      size: [size[0] * 1.12, size[1] * 1.12], life: [life[0] * 1.05, life[1] * 1.05],
+      alpha: alpha * 0.72, heatBias: heatBias + 0.14, fadeIn: 0.2
+    });
+    if (core > 0) {
+      flameLayer(env, dt, {
+        ...options, key: `${key}:core`, rate: rate * 0.5 * core, spread: spread * 0.42, y: y - r * 0.05,
+        rise: [rise[0] * 1.02, rise[1] * 1.05], size: [size[0] * 0.66, size[1] * 0.66], life: [life[0] * 0.74, life[1] * 0.74],
+        stretch: stretch * 1.25, alpha: alpha * 0.62, heatBias: heatBias - 0.03, fadeIn: 0.28,
+        extra: mergeExtra(options.extra, { crisp: true })
+      });
+    }
+    // 火舌：從火的上半部斷開一小截，快速往上竄後熄掉
+    const tips = spawnCount(rate * 0.028 * B('density', 1), dt, `${key}:tip`);
+    if (tips) {
+      const upper = [];
+      for (const p of particles) {
+        if (p.kind === kind && p.age / p.life > 0.45 && p.age / p.life < 0.7) upper.push(p);
+      }
+      for (let i = 0; i < tips && upper.length; i += 1) {
+        const from = upper[Math.floor(Math.random() * upper.length)];
+        emit({
+          kind, x: from.x, y: from.y - r * 0.03, vx: from.vx * 0.5 + rand(-0.06, 0.06) * r, vy: -rand(0.75, 1.05) * r * B('height', 1),
+          life: rand(0.2, 0.34), size: rand(size[0], size[1]) * 0.7 * r, stretch: stretch * 1.6, alpha: alpha * 0.4,
+          heatBias: heatBias + 0.2, fadeIn: 0.12, buoyancy: 1.6, crisp: true
+        });
+      }
+    }
+    // 地面火光：記下火根位置，主流程畫一圈隨火閃動的光
+    if (!env.floor) env.floor = { x: options.x ?? env.cx, y, width: spread * 1.6 * B('width', 1) };
+  }
+
+  function mergeExtra(extra, fixed) {
+    return extra ? () => ({ ...fixed, ...extra() }) : () => fixed;
+  }
+
+  function flameLayer(env, dt, options) {
+    const {
+      rate, spread = 0.09, rise = [0.42, 0.64], life = [0.65, 1], size = [0.065, 0.105], stretch = 1.9,
+      alpha = 0.42, heatBias = 0.04, x = env.cx, y = env.baseY, key = 'body', kind = 'fire', extra = null, fadeIn = 0
     } = options;
     const r = env.radius;
     // 讓火焰本體填滿點火圓（寬度、火團大小、高度都放大，單顆亮度略降避免整團變白）
@@ -177,6 +235,7 @@
         kind, x: sourceX + rand(-spread, spread) * BODY.spread * width * r, y: y - rand(0, 0.05) * r,
         vx: rand(-0.04, 0.04) * r, vy: -rand(rise[0], rise[1]) * BODY.rise * height * r,
         life: rand(life[0], life[1]) * BODY.life, size: rand(size[0], size[1]) * BODY.size * r, stretch, alpha: alpha * BODY.alpha, heatBias,
+        ...(fadeIn ? { fadeIn } : {}),
         ...(extra ? extra() : {})
       });
     }
@@ -388,10 +447,11 @@
     const flap = Math.sin((env.time / 1500) * TAU);
 
     // 中央火柱
-    const bodyCount = spawnCount(135 * intensity, dt, 'body');
-    for (let i = 0; i < bodyCount; i += 1) {
-      emit({ x: cx + rand(-0.11, 0.11) * radius, y: baseY - rand(0, 0.06) * radius, vx: rand(-0.05, 0.05) * radius, vy: -rand(0.4, 0.7) * radius, life: rand(0.55, 0.95), size: rand(0.065, 0.11) * radius * (1 + burst * 0.5), stretch: 1.8, heatBias: intensity < 0.5 ? 0.35 : 0.05, alpha: 0.42 });
-    }
+    flameBody(env, dt, {
+      rate: 135 * intensity, spread: 0.069, rise: [0.24, 0.42], life: [0.48, 0.83],
+      size: [0.046 * (1 + burst * 0.5), 0.079 * (1 + burst * 0.5)], stretch: 1.8, alpha: 0.52,
+      heatBias: intensity < 0.5 ? 0.35 : 0.05, key: 'body'
+    });
     // 兩片火翼：沿著翼骨生成，向外上方燒出羽毛般的長火舌；下拍時火最旺。
     const wingLift = 0.35 + 0.45 * flap;
     const wings = B('wings', 1);
@@ -449,10 +509,7 @@
     const gust = (Math.sin(env.time * 0.00072) * 0.6 + Math.sin(env.time * 0.0019 + 1.3) * 0.32) * B('gust', 1);
     env.gust = gust;
     const petals = B('petals', 1);
-    const count = spawnCount(150, dt);
-    for (let i = 0; i < count; i += 1) {
-      emit({ x: cx + rand(-0.11, 0.11) * radius, y: baseY - rand(0, 0.05) * radius, vx: rand(-0.04, 0.04) * radius, vy: -rand(0.45, 0.75) * radius, life: rand(0.8, 1.2), size: rand(0.075, 0.12) * radius, stretch: 2, alpha: 0.22, heatBias: 0.42 });
-    }
+    flameBody(env, dt, { rate: 150, spread: 0.069, rise: [0.27, 0.45], life: [0.7, 1.04], size: [0.054, 0.086], stretch: 2, alpha: 0.3, heatBias: 0.4, key: 'sakura' });
     // 火尖剝落成花瓣狀的餘燼
     for (const p of particles) {
       if (p.kind !== 'fire' || p.petalChecked) continue;
@@ -702,7 +759,7 @@
   /** 夢燼：慢動作般柔軟的大火團緩緩飄升，幾粒餘燼像在夢裡一樣四處遊走。 */
   function dream(ctx, base, env, dt) {
     const { cx, baseY, radius } = env;
-    flameBody(env, dt, { rate: 60, spread: 0.12, rise: [0.12, 0.28], life: [1.7, 2.5], size: [0.12, 0.19], stretch: 1.2, alpha: 0.2, heatBias: 0.1 });
+    flameBody(env, dt, { rate: 60, spread: 0.12, rise: [0.12, 0.28], life: [1.7, 2.5], size: [0.12, 0.19], stretch: 1.2, alpha: 0.2, heatBias: 0.1, core: 0.6 });
     if (particles.filter((q) => q.kind === 'mote').length < 24 && spawnCount(3, dt, 'mote')) {
       emitMote(env, cx + rand(-0.25, 0.25) * radius, baseY - rand(0.1, 0.5) * radius, { life: [3, 5], lift: 0.02, alpha: 0.85 });
     }
@@ -1186,6 +1243,7 @@
 
   /** 歸藍趴火：四簇小火跟著 120 BPM 的節拍輪流跳起來，每一拍灑出一把彩屑般的火花。 */
   function blueParty(ctx, base, env, dt) {
+    env.floor = { x: env.cx, y: env.baseY, width: 0.3 };
     const { cx, baseY, radius } = env;
     const beatLength = 0.5;
     const beatPhase = (env.seconds / beatLength) % 1;
@@ -1193,10 +1251,11 @@
     [-0.27, -0.09, 0.09, 0.27].forEach((offset, index) => {
       const onBeat = (beatIndex + index) % 2 === 0;
       const hop = onBeat ? Math.sin(Math.PI * Math.min(1, beatPhase * 1.6)) : 0.15;
-      const count = spawnCount(55 * (0.5 + hop), dt, `dancer${index}`);
-      for (let i = 0; i < count; i += 1) {
-        emit({ x: cx + offset * radius + rand(-0.045, 0.045) * radius, y: baseY - rand(0, 0.04) * radius, vx: rand(-0.03, 0.03) * radius, vy: -rand(0.45, 0.7) * radius * (0.7 + 0.9 * hop), life: rand(0.5, 0.75), size: rand(0.07, 0.105) * radius, stretch: 1.9, alpha: 0.4 });
-      }
+      const lift = 0.7 + 0.9 * hop;
+      flameBody(env, dt, {
+        rate: 55 * (0.5 + hop), x: cx + offset * radius, spread: 0.028, rise: [0.27 * lift, 0.42 * lift],
+        life: [0.43, 0.65], size: [0.05, 0.075], stretch: 1.9, alpha: 0.5, key: `dancer${index}`
+      });
     });
     if (typeState.beat !== beatIndex) {
       typeState.beat = beatIndex;
@@ -1248,7 +1307,7 @@
   /** 黯火：黑色的火。暗色的火焰緩緩捲曲上升，邊緣透出紫光，偶爾飄出紫色餘燼。 */
   function dark(ctx, base, env, dt) {
     const { cx, baseY, radius } = env;
-    flameBody(env, dt, { rate: 120, spread: 0.1, rise: [0.3, 0.5], life: [0.9, 1.3], size: [0.085, 0.125], alpha: 0.38, heatBias: 0.1, key: 'rim' });
+    flameBody(env, dt, { rate: 120, spread: 0.1, rise: [0.3, 0.5], life: [0.9, 1.3], size: [0.085, 0.125], alpha: 0.38, heatBias: 0.1, key: 'rim', layered: false });
     flameBody(env, dt, { rate: 110 * B('shadow', 1), spread: 0.08, rise: [0.28, 0.45], life: [0.9, 1.3], size: [0.07, 0.11], alpha: Math.min(0.95, 0.75 * Math.sqrt(B('shadow', 1))), kind: 'shadow', key: 'shadow' });
     if (particles.filter((q) => q.kind === 'mote').length < 10 && spawnCount(1.5, dt, 'mote')) {
       emitMote(env, cx + rand(-0.15, 0.15) * radius, baseY - rand(0.3, 0.6) * radius, { life: [2, 3.5], lift: 0.06, alpha: 0.8, heatBias: 0.15 });
@@ -1319,10 +1378,10 @@
     // 火尖輕輕地搖：越往上擺得越多，火根不動
     const sway = Math.sin(env.seconds * 1.25) * 0.55 + Math.sin(env.seconds * 2.7 + 1.1) * 0.25;
     // 外焰：寬、暖、半透明，給火整體的形狀
-    flameBody(env, dt, { rate: 92 * (1 + 0.8 * boost), spread: 0.085, y: baseY - radius * 0.02, rise: [0.45, 0.7 + 0.24 * boost], life: [0.72, 1.02], size: [0.08, 0.12], stretch: 2.1, alpha: 0.27, heatBias: 0.26, key: 'flint-outer', extra: () => ({ fadeIn: 0.24 }) });
+    flameBody(env, dt, { rate: 92 * (1 + 0.8 * boost), spread: 0.085, y: baseY - radius * 0.02, rise: [0.45, 0.7 + 0.24 * boost], life: [0.72, 1.02], size: [0.08, 0.12], stretch: 2.1, alpha: 0.27, heatBias: 0.26, key: 'flint-outer', layered: false, extra: () => ({ fadeIn: 0.24 }) });
     // 火心：窄而白熱，在外焰裡面
     // 火心從火根上方一點開始燒，下面留給藍色的火根
-    flameBody(env, dt, { rate: 58 * (1 + 0.9 * boost), spread: 0.026, y: baseY - radius * 0.08, rise: [0.4, 0.56 + 0.2 * boost], life: [0.4, 0.6], size: [0.045, 0.068], stretch: 2.3, alpha: 0.42, heatBias: 0.03, key: 'flint-core', extra: () => ({ fadeIn: 0.3 }) });
+    flameBody(env, dt, { rate: 58 * (1 + 0.9 * boost), spread: 0.026, y: baseY - radius * 0.08, rise: [0.4, 0.56 + 0.2 * boost], life: [0.4, 0.6], size: [0.045, 0.068], stretch: 2.3, alpha: 0.42, heatBias: 0.03, key: 'flint-core', layered: false, extra: () => ({ fadeIn: 0.3 }) });
     // 火尖偶爾飄起一粒餘燼；剛點著時更多
     if (Math.random() < dt * (1 + 4 * kindle)) {
       burstSparks(env, cx + rand(-0.03, 0.03) * radius, baseY - radius * (0.72 + 0.25 * boost), 1, { speed: [0.14, 0.3], spreadAngle: 0.14, gravity: -0.06, life: [1.1, 1.7], size: [0.01, 0.016] });
@@ -1437,12 +1496,24 @@
     ctx.setTransform(base);
     config.before?.(ctx, base);
 
-    // 火焰底部的熱光
+    // 火焰底部的熱光：亮度跟著火一起微微閃動
+    const flicker = 0.86 + 0.14 * (0.6 * Math.sin(env.seconds * 9.1) * Math.sin(env.seconds * 3.7 + 1.3) + 0.4 * Math.sin(env.seconds * 14.3 + 0.7));
     const glow = ctx.createRadialGradient(env.cx, env.baseY - env.radius * 0.2, 0, env.cx, env.baseY - env.radius * 0.2, env.radius * 0.6);
-    glow.addColorStop(0, rgba(env.colors.primary, 0.22));
+    glow.addColorStop(0, rgba(env.colors.primary, 0.22 * flicker));
     glow.addColorStop(1, rgba(env.colors.primary, 0));
     ctx.fillStyle = glow;
     ctx.fillRect(env.cx - env.radius, env.cy - env.radius, env.radius * 2, env.radius * 2);
+    if (env.floor) {
+      // 地面火光：火照亮它腳下的那一小片地方（橫向拉寬的柔光）
+      const { x, y, width } = env.floor;
+      ctx.save();
+      ctx.translate(x, y + env.radius * 0.015);
+      ctx.scale(1, 0.24);
+      const reach = env.radius * Math.max(0.3, Math.min(0.55, 0.26 + width * 1.6));
+      coreGlow(ctx, 0, 0, reach, env.colors.primary, 0.2 * flicker);
+      coreGlow(ctx, 0, 0, reach * 0.45, env.colors.light, 0.16 * flicker);
+      ctx.restore();
+    }
 
     for (let index = particles.length - 1; index >= 0; index -= 1) {
       const p = particles[index];
