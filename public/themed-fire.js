@@ -44,6 +44,14 @@
   let clock = 0; // 依變體快慢調整過的時間（秒）
   let twinFlip = 0;
   const FIRE_KINDS = new Set(['fire', 'prism', 'vortex']);
+  /** 讓音效跟畫面同步：雷擊、燧石互擊、火星迸裂、心跳、回聲、節拍、涅槃復燃。 */
+  const cue = (name, detail) => {
+    try {
+      window.firePassSound?.cue(name, detail);
+    } catch {
+      // 音效失敗不影響火焰
+    }
+  };
 
   // ---------- 色彩與貼圖 ----------
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -442,6 +450,11 @@
     if (cycle > 0.82 && cycle <= 0.92) intensity = 1 - ((cycle - 0.82) / 0.1) * 0.85; // 燒成餘燼
     else if (cycle > 0.92) {
       burst = 1 - (cycle - 0.92) / 0.08; // 猛然復燃
+      const rebirth = Math.floor(env.time / 11000);
+      if (typeState.rebirth !== rebirth) {
+        typeState.rebirth = rebirth;
+        cue('rebirth');
+      }
       intensity = 0.15 + 2.2 * burst;
     }
     const flap = Math.sin((env.time / 1500) * TAU);
@@ -846,6 +859,7 @@
       burstSparks(env, x, y, Math.floor(rand(6, 15) * power), { speed: [0.5, 1.2 * Math.sqrt(power)], spreadAngle: 0.45, gravity: 1.4, life: [0.45, 0.85] });
       for (let i = 0; i < 6 * Math.min(2, power); i += 1) emit({ x, y, vx: rand(-0.1, 0.1) * radius, vy: -rand(0.1, 0.3) * radius, life: rand(0.25, 0.4), size: rand(0.09, 0.13) * radius, alpha: 0.5 });
       typeState.nextPop = env.seconds + rand(0.15, 0.45) / B('pops', 1);
+      cue('pop', { power: B('popPower', 1) });
     }
     return { buoyancy: 1.05, turbulence: 0.7 };
   }
@@ -974,6 +988,7 @@
       for (let i = 0; i < 30; i += 1) emit({ x: cx + rand(-0.12, 0.12) * radius, y: baseY - rand(0, 0.3) * radius, vx: rand(-0.1, 0.1) * radius, vy: -rand(0.5, 0.9) * radius, life: rand(0.3, 0.5), size: rand(0.08, 0.12) * radius, alpha: 0.55, heatBias: 0 });
       typeState.strikeAt = env.seconds;
       typeState.nextStrike = env.seconds + rand(2, 2.8) / B('strikes', 1);
+      cue('thunder', { size: boltSize });
     }
     if (typeState.strikeAt) flash = Math.min(1.6, boltSize) * Math.max(0, 1 - (env.seconds - typeState.strikeAt) / (0.35 * Math.sqrt(boltSize)));
     return {
@@ -1196,6 +1211,11 @@
   function heart(ctx, base, env, dt) {
     const { cx, cy, radius } = env;
     const beat = (env.seconds / 1.1) % 1;
+    const beatIndex = Math.floor(env.seconds / 1.1);
+    if (typeState.heartBeat !== beatIndex) {
+      typeState.heartBeat = beatIndex;
+      cue('heartbeat', { strength: B('beat', 1) });
+    }
     const pulse = (Math.exp(-((beat / 0.06) ** 2)) + 0.7 * Math.exp(-(((beat - 0.22) / 0.06) ** 2))) * B('beat', 1);
     const size = radius * 0.31 * (1 + 0.08 * pulse);
     const center = [cx, cy - radius * 0.02];
@@ -1229,6 +1249,7 @@
       const cycleIndex = Math.floor(env.seconds / period);
       if (due && typeState[key] !== cycleIndex) {
         typeState[key] = cycleIndex;
+        cue('echo', { strength, index });
         const count = Math.round(56 * strength);
         const origin = [cx, baseY - radius * 0.3];
         for (let i = 0; i < count; i += 1) {
@@ -1259,6 +1280,7 @@
     });
     if (typeState.beat !== beatIndex) {
       typeState.beat = beatIndex;
+      cue('beat', { index: beatIndex });
       const offset = [-0.27, -0.09, 0.09, 0.27][beatIndex % 4];
       burstSparks(env, cx + offset * radius, baseY - radius * 0.4, Math.round(7 * B('confetti', 1)), { speed: [0.45, 0.85], spreadAngle: 0.35, gravity: 1.1, life: [0.6, 1], size: [0.016, 0.026] });
     }
@@ -1360,6 +1382,7 @@
     if (env.seconds >= typeState.nextStrike) {
       typeState.strikeAt = env.seconds;
       typeState.nextStrike = env.seconds + 2.4 * B('strikeEvery', 1) * rand(0.85, 1.15);
+      cue('flint', { power });
       typeState.strikeY = baseY - radius * rand(0.3, 0.42);
       for (const side of [-1, 1]) {
         const sx = cx + side * radius * 0.5;
@@ -1573,3 +1596,7 @@
     }
   };
 })();
+
+window.__deployMarker = 'A';
+
+window.__deployMarker = 'A';

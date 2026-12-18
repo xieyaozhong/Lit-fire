@@ -923,6 +923,7 @@ async function triggerBump(strength = 12) {
     if (data.matched || bumpId !== state.bumpSeq) return;
     if (Date.now() - state.successAt < SUCCESS_QUIET_MS) return;
     const [title, detail, icon] = BUMP_REASONS[data.reason] || BUMP_REASONS['no-partner'];
+    window.dispatchEvent(new CustomEvent('firepass:bump', { detail: { reason: data.reason || 'no-partner' } }));
     if (data.reason === 'first-knock') {
       // 第一下：提示再碰一下，並給一點像敲燧石的觸感
       const who = data.partnerName ? `你和 ${data.partnerName} ` : '兩支手機';

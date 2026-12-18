@@ -442,6 +442,8 @@
     }
     renderFlame(flame);
     postFlame(flame);
+    // 通知其他模組（例如音效）：剛用節奏點出一把火
+    window.dispatchEvent(new CustomEvent('firepass:ignite', { detail: { type, rank: RARITY[FLAMES[type][1]][1], lucky } }));
     navigator.vibrate?.(RARITY[FLAMES[type][1]][1] >= 3 ? [24, 32, 52, 36, 88] : [28, 36, 70]);
     taps = [];
   }
