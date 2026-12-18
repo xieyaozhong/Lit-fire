@@ -17,6 +17,79 @@
   <link rel="mask-icon" href="/icon.svg" color="#ff9f43" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/clean-ui.css?v=1" />
+  <script>
+    // 開機監看：其餘程式都是延後載入（defer）。若幾秒後 App 還沒啟動——伺服器剛醒來、網路不穩、快取壞掉——
+    // 就在畫面上說明狀況並自動重試，不會停在一個按了沒反應的畫面。App 啟動後 app.js 會設定 __firePassBooted。
+    (function () {
+      var errors = [];
+      var startedAt = Date.now();
+      var banner = null;
+      var RETRY_KEY = 'firePassBootRetry';
+      window.__firePassBootErrors = errors;
+      window.addEventListener('error', function (event) {
+        var target = event.target;
+        if (target && target.tagName === 'SCRIPT') {
+          errors.push('無法載入 ' + (target.getAttribute('src') || '').split('?')[0]);
+        } else if (event.message) {
+          var where = event.filename ? '（' + event.filename.split('/').pop().split('?')[0] + ':' + event.lineno + '）' : '';
+          errors.push(event.message + where);
+        }
+      }, true);
+      function booted() { return Boolean(window.__firePassBooted); }
+      function hardReload() {
+        var reload = function () { location.reload(); };
+        var jobs = [];
+        try {
+          if (window.caches) jobs.push(caches.keys().then(function (keys) { return Promise.all(keys.map(function (key) { return caches.delete(key); })); }));
+          if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (list) { return Promise.all(list.map(function (r) { return r.unregister(); })); }));
+        } catch (e) {}
+        Promise.all(jobs).then(reload, reload);
+        setTimeout(reload, 2500);
+      }
+      function retryOnce() {
+        try {
+          if (sessionStorage.getItem(RETRY_KEY)) return false;
+          sessionStorage.setItem(RETRY_KEY, String(Date.now()));
+        } catch (e) { return false; }
+        hardReload();
+        return true;
+      }
+      function show() {
+        if (booted() || !document.body) return;
+        if (!banner) {
+          banner = document.createElement('div');
+          banner.id = 'bootNotice';
+          banner.setAttribute('role', 'status');
+          banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));z-index:9999;padding:16px 18px;border-radius:18px;background:rgba(24,16,38,.97);border:1px solid rgba(255,180,110,.35);color:#f6eefc;font:15px/1.6 system-ui,-apple-system,sans-serif;box-shadow:0 14px 40px rgba(0,0,0,.5)';
+          banner.innerHTML = '<strong style="display:block;font-size:16px;margin-bottom:4px"></strong><span></span><small style="display:block;margin-top:6px;color:#c9b8d8;word-break:break-all"></small><button type="button" style="margin-top:12px;padding:10px 16px;border:0;border-radius:999px;background:linear-gradient(135deg,#ffd27a,#ff7a3d);color:#2a1408;font:inherit;font-weight:800">清除快取並重新載入</button>';
+          banner.querySelector('button').addEventListener('click', hardReload);
+          document.body.appendChild(banner);
+        }
+        var waited = Math.round((Date.now() - startedAt) / 1000);
+        banner.querySelector('strong').textContent = errors.length ? '有部分程式沒有載入成功' : '正在載入…';
+        banner.querySelector('span').textContent = errors.length
+          ? '可能是網路不穩或舊的快取，按下面的按鈕重新載入。'
+          : '伺服器休息一陣子後第一次開啟，需要 30～60 秒醒來，請稍等（已等 ' + waited + ' 秒）。';
+        banner.querySelector('small').textContent = errors.slice(0, 3).join('、');
+      }
+      function tick() {
+        if (booted()) {
+          if (banner) banner.remove();
+          return;
+        }
+        var waited = Date.now() - startedAt;
+        if (waited > 4000) show();
+        // 程式載入失敗，或等了 75 秒還沒好：自動清快取重新載入一次（同一次瀏覽只自動重試一次）
+        if ((errors.length && waited > 4000) || waited > 75000) retryOnce();
+        setTimeout(tick, 1000);
+      }
+      setTimeout(tick, 1000);
+      // 還沒啟動就按了按鈕：立刻說明，不要沒反應
+      document.addEventListener('click', function (event) {
+        if (!booted() && event.target && event.target.closest && event.target.closest('button') && !event.target.closest('#bootNotice')) show();
+      }, true);
+    })();
+  </script>
 </head>
 <body>
   <canvas id="ambientCanvas" aria-hidden="true"></canvas>

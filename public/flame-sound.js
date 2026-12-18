@@ -423,8 +423,11 @@
 
   // ---------- 接上 App 的事件 ----------
   // 用節奏點出火（節奏引擎送出 firepass:ignite）；幸運火多一串上揚的鈴音
+  let lastIgniteAt = 0;
+  let lastTransferAt = 0;
   window.addEventListener('firepass:ignite', (event) => {
     const { type, rank, lucky } = event.detail || {};
+    lastIgniteAt = performance.now();
     ensure();
     playIgnite(rank || RANK[type] || 1);
     if (lucky && ready()) chime([1319, 1568, 1976, 2637], { at: 0.9, gap: 0.07, gain: 0.07, dur: 1.2 });
@@ -440,6 +443,7 @@
 
   window.addEventListener('firepass:transfer', (event) => {
     const { direction, transfer } = event.detail || {};
+    lastTransferAt = performance.now();
     const rank = RANK[button.dataset.flameType] || 1;
     if (direction === 'sent') playSent();
     else if (direction === 'received') setTimeout(() => playReceived(RANK[button.dataset.flameType] || rank), 80);
@@ -480,9 +484,20 @@
     }
   });
 
+  // 有些特殊火（純正星火、歸藍趴火…）由其他節奏模組點出、不會送 firepass:ignite：
+  // 剛點完節奏、點火圈亮起，又不是接到火的話，也補上成火的聲音
+  let wasLitClass = button.classList.contains('lit');
   // 火的種類變了（接到別人的火、融合、分開）就換環境聲
   new MutationObserver(() => {
-    lit = button.classList.contains('lit');
+    const nowLit = button.classList.contains('lit');
+    if (nowLit && !wasLitClass && performance.now() - lastTapAt < 3000) {
+      setTimeout(() => {
+        const now = performance.now();
+        if (now - lastIgniteAt > 1500 && now - lastTransferAt > 1500) playIgnite(RANK[button.dataset.flameType] || 1);
+      }, 180);
+    }
+    wasLitClass = nowLit;
+    lit = nowLit;
     if (ambient && currentType !== button.dataset.flameType) stopAmbient(true);
     syncAmbient();
   }).observe(button, { attributes: true, attributeFilter: ['class', 'data-flame-type'] });

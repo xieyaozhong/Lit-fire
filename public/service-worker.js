@@ -86,7 +86,12 @@ async function staleWhileRevalidate(request) {
     })
     .catch(() => null);
 
-  return cached || (await networkPromise) || (await caches.match('/index.html'));
+  if (cached) return cached;
+  const response = await networkPromise;
+  if (response) return response;
+  // 程式、樣式、圖片拿不到時要真的失敗：以前會退回首頁的 HTML，Safari 把它當程式執行就全部壞掉，
+  // 畫面看起來正常但每個按鈕都沒反應。只有頁面本身（navigate）才退回快取的首頁。
+  return Response.error();
 }
 
 self.addEventListener('fetch', (event) => {

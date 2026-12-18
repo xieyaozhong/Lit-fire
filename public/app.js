@@ -1437,3 +1437,10 @@ function initialize() {
 }
 
 initialize();
+// 開機完成（index.html 的開機監看會收起「正在載入」提示；之後出問題可以再自動重試一次）
+window.__firePassBooted = true;
+try {
+  sessionStorage.removeItem('firePassBootRetry');
+} catch {
+  // 不能用 sessionStorage 也沒關係
+}
