@@ -177,6 +177,9 @@
     return `#${rgb.map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('')}`;
   }
 
+  // 讓其他模組（例如全頁的火光）也用和畫面一致的顏色
+  window.firePassColorMath = { readFilterChain, applyFilterChain };
+
   function recolor() {
     if (!flameColors) {
       shownColors = null;

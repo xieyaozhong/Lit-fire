@@ -1420,7 +1420,7 @@ function initialize() {
 
   bindEvents();
   initAutoUpdate();
-  initAmbient();
+  // 背景（星空、餘燼、火光）由 fire-atmosphere.js 負責
   initFlameRenderer();
   setRole('receive', { quiet: true });
   disableMotion();

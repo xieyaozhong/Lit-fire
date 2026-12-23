@@ -39,6 +39,7 @@ const APP_SHELL = [
   '/app.js?v=5',
   '/transfer-haptic-feedback.js?v=3',
   '/flame-sound.js',
+  '/fire-atmosphere.js',
   '/themed-fire.js?v=2',
   '/persistent-flame.js?v=4',
   '/flame-variant-display-guard.js?v=1',
