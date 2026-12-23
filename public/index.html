@@ -3,20 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-  <meta name="theme-color" content="#120d1f" />
+  <meta name="theme-color" content="#0c0a0b" />
   <meta name="application-name" content="傳火計畫" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="傳火" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="用點擊節奏點燃獨一無二的火焰，再透過手機碰撞把火傳給另一個人。" />
+  <meta name="description" content="敲出你的節奏點燃一把火，兩支手機輕碰，火就傳給身邊的人。" />
   <title>傳火計畫</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/flame-icon.png?s=180" />
   <link rel="mask-icon" href="/icon.svg" color="#ff9f43" />
+  <link rel="preload" href="/fire-serif.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/ring-iron.webp" as="image" />
   <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/clean-ui.css?v=1" />
   <script>
     // 開機監看：其餘程式都是延後載入（defer）。若幾秒後 App 還沒啟動——伺服器剛醒來、網路不穩、快取壞掉——
     // 就在畫面上說明狀況並自動重試，不會停在一個按了沒反應的畫面。App 啟動後 app.js 會設定 __firePassBooted。
@@ -60,8 +61,8 @@
           banner = document.createElement('div');
           banner.id = 'bootNotice';
           banner.setAttribute('role', 'status');
-          banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));z-index:9999;padding:16px 18px;border-radius:18px;background:rgba(24,16,38,.97);border:1px solid rgba(255,180,110,.35);color:#f6eefc;font:15px/1.6 system-ui,-apple-system,sans-serif;box-shadow:0 14px 40px rgba(0,0,0,.5)';
-          banner.innerHTML = '<strong style="display:block;font-size:16px;margin-bottom:4px"></strong><span></span><small style="display:block;margin-top:6px;color:#c9b8d8;word-break:break-all"></small><button type="button" style="margin-top:12px;padding:10px 16px;border:0;border-radius:999px;background:linear-gradient(135deg,#ffd27a,#ff7a3d);color:#2a1408;font:inherit;font-weight:800">清除快取並重新載入</button>';
+          banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));z-index:9999;padding:16px 18px;border-radius:8px;background:#1b1719;border:1px solid #000;color:#f1e7da;font:15px/1.65 -apple-system,"PingFang TC",system-ui,sans-serif;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 18px 44px rgba(0,0,0,.6)';
+          banner.innerHTML = '<strong style="display:block;font-size:16px;margin-bottom:4px"></strong><span></span><small style="display:block;margin-top:6px;color:#a3988f;word-break:break-all"></small><button type="button" style="margin-top:12px;min-height:44px;padding:0 18px;border:1px solid #000;border-radius:6px;background:radial-gradient(120% 160% at 50% 120%,rgba(255,140,60,.75),rgba(255,120,50,0) 70%),#2a2325;color:#fff3e2;font:inherit;font-weight:700;box-shadow:inset 0 1px 0 rgba(255,255,255,.14)">清除快取並重新載入</button>';
           banner.querySelector('button').addEventListener('click', hardReload);
           document.body.appendChild(banner);
         }
@@ -91,125 +92,114 @@
     })();
   </script>
 </head>
-<body>
+<body data-stage="join">
+  <svg class="icon-shelf" aria-hidden="true" focusable="false">
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12.3 2.8c.5 3.5 4.9 5.3 4.9 10.3a5.2 5.2 0 0 1-10.4 0c0-2.1 1-3.4 2.1-4.6.2 1.4.8 2.2 1.6 2.4-.4-2.8.2-5.7 1.8-8.1Z"/><path d="M12 18.2a2.1 2.1 0 0 0 2.1-2.1c0-1.4-1.2-2-1.6-3.3-1.3.9-2.6 1.9-2.6 3.4A2.1 2.1 0 0 0 12 18.2Z"/></symbol>
+    <symbol id="i-codex" viewBox="0 0 24 24"><path d="M5.2 17.8V5.6a2 2 0 0 1 2-2h11.6v16.8H7.6a2.4 2.4 0 0 1-2.4-2.4 2.3 2.3 0 0 1 2.4-2.3h11.2"/><path d="M12.4 6.4c.3 1.7 2.2 2.5 2.2 4.5a2.4 2.4 0 0 1-4.8 0c0-1 .6-1.6 1.1-2.2.4.5.6.7.9.8-.1-1.1.1-2.2.6-3.1Z"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4.5 9V4.5H9M19.5 9V4.5H15M4.5 15v4.5H9M19.5 15v4.5H15"/></symbol>
+    <symbol id="i-snuff" viewBox="0 0 24 24"><path d="M12 5.2 7 15.4h10L12 5.2ZM12 5.2V3M4.6 19.8h14.8"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.2 12a7.2 7.2 0 1 1-2.1-5.1L19.4 9M19.4 4.4V9h-4.6"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><path d="M8.9 9.1a3.1 3.1 0 1 1 4.7 2.7c-1 .6-1.6 1.2-1.6 2.4M12 17.6v.1"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.6V3.6M8 7.4l4-4 4 4M7.4 11H5.2v9h13.6v-9h-2.2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.2 13.8a3.9 3.9 0 0 0 5.5 0l3-3a3.9 3.9 0 0 0-5.5-5.5l-1.3 1.3M13.8 10.2a3.9 3.9 0 0 0-5.5 0l-3 3a3.9 3.9 0 0 0 5.5 5.5l1.3-1.3"/></symbol>
+    <symbol id="i-airdrop" viewBox="0 0 24 24"><path d="M8 19.6a8.4 8.4 0 1 1 8 0M9.4 15.6a4.4 4.4 0 1 1 5.2 0M12 12.4l3.4 7.4H8.6L12 12.4Z"/></symbol>
+    <symbol id="i-bump" viewBox="0 0 24 24"><path d="M3.8 8.2 8 7.1l3 11.2-4.2 1.1zM20.2 8.2 16 7.1l-3 11.2 4.2 1.1zM12 3.4v3M8.6 4.4l1 2M15.4 4.4l-1 2"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M4.4 13.6c2.2-.6 3.8.2 5.2 1.6h3.6a1.5 1.5 0 0 1 0 3H10M13.8 17l4.4-2.4a1.6 1.6 0 0 1 1.7 2.7l-4.6 3.2a4 4 0 0 1-2.3.7H4.4M12 4c.2 1.6 1.9 2.4 1.9 4.4a2.1 2.1 0 0 1-4.2 0c0-1 .5-1.6 1-2.1"/></symbol>
+    <symbol id="i-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6"/><path d="M12 2.6v3.6"/></symbol>
+    <symbol id="i-seek" viewBox="0 0 24 24"><path d="M12 4.4A7.6 7.6 0 1 1 4.4 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.8 12.6 4.8 4.8L19.4 7"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.2v5M12 15.8v5M3.2 12h5M15.8 12h5M6.2 6.2l2.6 2.6M15.2 15.2l2.6 2.6M17.8 6.2l-2.6 2.6M8.8 15.2l-2.6 2.6"/></symbol>
+    <symbol id="i-fuse" viewBox="0 0 24 24"><path d="M9.6 5.2a7 7 0 1 0 5.2 11.4M14.4 18.8A7 7 0 1 0 9.2 7.4"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 20v-6.4L5.4 7M12 13.6 18.6 7M5 11V6.4h4.6M19 11V6.4h-4.6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 5.2v8.6M12 18.4v.1"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+
   <canvas id="ambientCanvas" aria-hidden="true"></canvas>
 
   <main class="app-shell">
     <header class="topbar">
-      <div>
-        <p class="eyebrow">PASS THE FLAME</p>
-        <h1>傳火計畫</h1>
-      </div>
-      <button id="helpButton" class="icon-button" type="button" aria-label="查看說明">?</button>
-    </header>
-
-    <section id="joinPanel" class="panel join-panel">
-      <div class="section-heading">
-        <span class="step">01</span>
-        <div>
-          <h2>開始傳火</h2>
-          <p>不需要房間代碼。按下開始後，和身邊的手機輕碰一下就能傳火。</p>
+      <div class="brand">
+        <strong class="brand-name">傳火計畫</strong>
+        <div class="room-strip">
+          <span id="connectionBadge" class="badge">連線中</span>
+          <span class="mini-label">傳火模式</span>
+          <strong id="roomCodeLabel">-----</strong>
         </div>
       </div>
+      <button id="helpButton" class="icon-button" type="button" aria-label="怎麼傳火"><svg class="i"><use href="#i-help" /></svg></button>
+    </header>
 
-      <label class="field">
-        <span>你的名字</span>
-        <input id="nameInput" maxlength="20" autocomplete="nickname" placeholder="例如：星火旅人" />
-      </label>
-
-      <label class="field">
-        <span>私人房間代碼（選填）</span>
-        <input id="roomInput" maxlength="5" inputmode="text" autocomplete="off" placeholder="人很多時才需要，可留空" />
-      </label>
-
-      <div class="button-row">
-        <button id="createRoomButton" class="primary-button" type="button">開始傳火</button>
-        <button id="joinRoomButton" class="secondary-button" type="button">使用私人房間</button>
+    <!-- 火環：開始畫面與點火之後是同一個環 -->
+    <section class="hearth ignition-panel" aria-label="火環">
+      <div id="ignitionStage" class="ignition-stage">
+        <canvas id="flameCanvas" aria-hidden="true"></canvas>
+        <button id="ignitionButton" class="ignition-button" type="button" aria-label="點擊點火">
+          <span class="ignition-ring" aria-hidden="true"></span>
+          <span class="ignition-core" aria-hidden="true"></span>
+          <span id="ignitionText" class="ignition-text">用你的節奏<br />敲亮炭火</span>
+        </button>
+        <div id="tapRipples" class="tap-ripples" aria-hidden="true"></div>
       </div>
+    </section>
+
+    <section id="joinPanel" class="join-panel">
+      <div class="section-heading">
+        <h1>傳火計畫</h1>
+        <p>敲出你的節奏點一把火，<br />兩支手機輕碰，火就傳給身邊的人。</p>
+      </div>
+
+      <label class="field name-field">
+        <span>你的名字</span>
+        <input id="nameInput" maxlength="20" autocomplete="nickname" enterkeyhint="go" placeholder="星火旅人" />
+      </label>
+
+      <button id="createRoomButton" class="primary-button" type="button">開始傳火</button>
       <p id="joinMessage" class="inline-message" role="status"></p>
+
+      <details class="more private-room">
+        <summary>人很多時，用私人房間</summary>
+        <div class="more-body">
+          <p>輸入同一組代碼的人才會互相傳火。留空會開一個新的房間。</p>
+          <label class="field">
+            <span>私人房間代碼</span>
+            <input id="roomInput" maxlength="5" inputmode="text" autocomplete="off" placeholder="例如 K7M2X" />
+          </label>
+          <button id="joinRoomButton" class="secondary-button" type="button">使用私人房間</button>
+        </div>
+      </details>
     </section>
 
     <section id="experiencePanel" class="experience hidden">
-      <section class="room-strip panel compact-panel">
-        <div>
-          <span class="mini-label">火種房間</span>
-          <strong id="roomCodeLabel">-----</strong>
+      <div id="flameCard" class="flame-card empty">
+        <h2 id="flameName">尚未點燃</h2>
+        <p class="flame-tags">
+          <span class="mini-label visually-hidden">目前火種</span>
+          <span id="tempoLabel" class="flame-tempo">-- BPM</span>
+        </p>
+        <p id="flameDescription">讓你的節奏決定火焰的顏色與性格。</p>
+        <p id="flameLineage" class="flame-lineage" hidden></p>
+        <span id="flameSigil" class="flame-sigil visually-hidden" aria-hidden="true">✦</span>
+        <div id="rhythmDots" class="rhythm-dots visually-hidden" role="img" aria-label="目前點擊節奏"></div>
+        <div class="flame-actions">
+          <button id="codexButton" class="quiet-button" type="button"><svg class="i"><use href="#i-codex" /></svg><span>火譜</span><small id="codexCount"></small></button>
+          <button id="resetFlameButton" class="quiet-button hold-button" type="button" disabled><svg class="i"><use href="#i-snuff" /></svg><span>熄滅</span></button>
         </div>
-        <div class="room-actions">
-          <span id="connectionBadge" class="badge">連線中</span>
-          <button id="shareRoomButton" class="small-button" type="button">分享</button>
-          <button id="leaveRoomButton" class="small-button ghost" type="button">離開</button>
-        </div>
-      </section>
+      </div>
 
-      <section class="panel ignition-panel">
-        <div class="section-heading">
-          <span class="step">02</span>
+      <section class="panel transfer-panel" aria-label="傳火">
+        <div id="transferStatus" class="transfer-status idle" role="status">
+          <span class="status-icon"><svg class="i"><use href="#i-ring" /></svg></span>
           <div>
-            <h2>用節奏點燃你的火</h2>
-            <p>在中央圓形區依照自己的節奏點擊，停下後生成火焰。</p>
+            <strong>等待另一支手機</strong>
+            <p>對方也打開傳火計畫後，就能開始。</p>
           </div>
-        </div>
-
-        <div id="ignitionStage" class="ignition-stage">
-          <canvas id="flameCanvas" aria-hidden="true"></canvas>
-          <button id="ignitionButton" class="ignition-button" type="button" aria-label="點擊點火">
-            <span class="ignition-core"></span>
-            <span class="ignition-ring"></span>
-            <span id="ignitionText" class="ignition-text">點擊<br />點火</span>
-          </button>
-          <div id="tapRipples" class="tap-ripples" aria-hidden="true"></div>
-        </div>
-
-        <div class="rhythm-readout">
-          <div>
-            <span class="mini-label">節奏軌跡</span>
-            <div id="rhythmDots" class="rhythm-dots" aria-label="目前點擊節奏"></div>
-          </div>
-          <div class="tempo-box">
-            <span class="mini-label">估算速度</span>
-            <strong id="tempoLabel">-- BPM</strong>
-          </div>
-        </div>
-
-        <div id="flameCard" class="flame-card empty">
-          <div class="flame-sigil" id="flameSigil">✦</div>
-          <div>
-            <span class="mini-label">目前火種</span>
-            <h3 id="flameName">尚未點燃</h3>
-            <p id="flameDescription">讓你的節奏決定火焰的顏色與性格。</p>
-          </div>
-          <button id="resetFlameButton" class="small-button ghost" type="button" disabled>熄滅</button>
-        </div>
-      </section>
-
-      <section class="panel transfer-panel">
-        <div class="section-heading">
-          <span class="step">03</span>
-          <div>
-            <h2>讓兩支手機輕碰傳火</h2>
-            <p>兩台手機都開啟動作感測後輕碰一下：有火的會傳給沒火的；兩邊都有火就會融合。</p>
-          </div>
-        </div>
-
-        <div class="role-selector" role="group" aria-label="傳火角色">
-          <button id="sendRoleButton" class="role-button active" data-role="send" type="button">
-            <span>🔥</span>
-            <strong>我要傳火</strong>
-            <small>有火時自動選擇</small>
-          </button>
-          <button id="receiveRoleButton" type="button" class="role-button" data-role="receive">
-            <span>🫴</span>
-            <strong>我要接火</strong>
-            <small>沒火時自動選擇</small>
-          </button>
         </div>
 
         <div class="motion-card">
           <div class="motion-visual">
-            <div id="motionOrb" class="motion-orb"></div>
+            <div id="motionOrb" class="motion-orb" aria-hidden="true"></div>
             <div>
-              <span class="mini-label">碰撞感測</span>
               <strong id="motionStatus">尚未啟用</strong>
               <p id="motionHint">iPhone 需點擊按鈕後允許「動作與方向」權限。</p>
             </div>
@@ -217,44 +207,57 @@
           <button id="enableMotionButton" class="primary-button motion-button" type="button">啟用動作感測</button>
         </div>
 
-        <label class="sensitivity-row">
-          <span>碰撞靈敏度</span>
-          <input id="sensitivityInput" type="range" min="4" max="18" step="1" value="8" />
-          <output id="sensitivityOutput">8</output>
-        </label>
-
-        <div class="button-row transfer-actions">
-          <button id="simulateBumpButton" class="secondary-button" type="button">模擬碰撞</button>
-          <button id="copyLinkButton" class="secondary-button" type="button">複製房間連結</button>
+        <div class="role-selector" role="group" aria-label="傳火角色">
+          <button id="sendRoleButton" class="role-button active" data-role="send" type="button">
+            <strong>我要傳火</strong>
+            <small>有火時自動選擇</small>
+          </button>
+          <button id="receiveRoleButton" type="button" class="role-button" data-role="receive">
+            <strong>我要接火</strong>
+            <small>沒火時自動選擇</small>
+          </button>
         </div>
 
-        <div id="transferStatus" class="transfer-status idle" role="status">
-          <span class="status-icon">◎</span>
-          <div>
-            <strong>等待另一支手機</strong>
-            <p>加入同一房間後，即可開始傳火。</p>
+        <details class="more transfer-more">
+          <summary>碰不到？其他傳法與靈敏度</summary>
+          <div class="more-body">
+            <div class="transfer-actions">
+              <button id="simulateBumpButton" class="secondary-button" type="button"><svg class="i"><use href="#i-bump" /></svg>模擬碰撞</button>
+              <button id="copyLinkButton" class="secondary-button" type="button">複製房間連結</button>
+            </div>
+            <label class="sensitivity-row">
+              <span>碰撞靈敏度</span>
+              <input id="sensitivityInput" type="range" min="4" max="18" step="1" value="8" />
+              <output id="sensitivityOutput">8</output>
+            </label>
+            <p class="sensitivity-note">數字越小，越輕的碰撞就會有反應。</p>
           </div>
-        </div>
+        </details>
+      </section>
 
-        <div class="people-list-wrap">
-          <span class="mini-label">房間中的旅人</span>
-          <div id="peopleList" class="people-list"></div>
+      <section class="panel people-list-wrap">
+        <div class="panel-head">
+          <h2>旅人</h2>
+          <button id="shareRoomButton" class="small-button" type="button"><svg class="i"><use href="#i-share" /></svg>分享</button>
         </div>
+        <div id="peopleList" class="people-list"></div>
+        <button id="leaveRoomButton" class="small-button ghost leave-button" type="button">離開</button>
       </section>
     </section>
   </main>
 
-  <dialog id="helpDialog" class="help-dialog">
-    <button id="closeHelpButton" class="dialog-close" type="button" aria-label="關閉">×</button>
-    <p class="eyebrow">HOW IT WORKS</p>
-    <h2>傳火流程</h2>
+  <dialog id="helpDialog" class="help-dialog" aria-labelledby="helpTitle">
+    <button id="closeHelpButton" class="dialog-close" type="button" aria-label="關閉"><svg class="i"><use href="#i-close" /></svg></button>
+    <h2 id="helpTitle">怎麼傳火</h2>
     <ol>
       <li>按「開始傳火」，不需要房間代碼，所有手機會自動互相配對。</li>
-      <li>在中央圓形區依照自己的節奏點擊，停下後生成火焰。</li>
-      <li>有火的手機自動傳給沒火的手機；兩邊都有火時，雙方都會得到兩把火的融合火焰（想直接換成對方的火，就按「我要接火」）。</li>
-      <li>兩台手機都啟用動作感測，再輕碰手機邊緣或同時做一下短促晃動。</li>
+      <li>照自己的節奏敲擊火環。每一下都會烙在環上，停手後，炭火聚起來，火就成形。</li>
+      <li>有火的手機碰沒火的手機，火會傳過去；兩邊都有火，兩把火會融合（想直接換成對方的火，就按「我要接火」）。</li>
+      <li>兩台手機都啟用動作感測，用側邊或底部輕碰，或保持距離同時短促晃動。不要把 iPhone 頂端靠在一起，會跳出 NameDrop。</li>
+      <li>兩邊都沒有火時，像敲燧石一樣連碰兩下，會一起擦出「燧火」。</li>
+      <li>點過、接過的火都會記進火譜。想換一把，按住「熄滅」。</li>
     </ol>
-    <p class="dialog-note">手機瀏覽器無法直接以 NFC 進行瀏覽器對瀏覽器傳輸，因此本專案採用「碰撞感測＋伺服器即時配對」：同一瞬間碰撞的兩支手機會被配成一對，同一個 Wi-Fi 的手機會優先配對。人很多的活動可改用私人房間代碼分組。</p>
+    <p class="dialog-note">碰撞的瞬間，兩支手機都會把時間送到伺服器，同一刻碰撞的會配成一對，同一個 Wi-Fi 的優先。人很多的活動，可以改用私人房間分組。</p>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -272,8 +275,13 @@
   <script src="/transfer-haptic-feedback.js?v=3" defer></script>
   <script src="/flame-sound.js" defer></script>
   <script src="/fire-atmosphere.js" defer></script>
+  <script src="/fire-sim.js" defer></script>
+  <script src="/fluid-fire.js" defer></script>
   <script src="/themed-fire.js?v=2" defer></script>
   <script src="/persistent-flame.js?v=4" defer></script>
+  <script src="/fire-ring.js" defer></script>
+  <script src="/fire-codex.js" defer></script>
+  <script src="/fire-rite.js" defer></script>
   <script src="/flame-variant-display-guard.js?v=1" defer></script>
   <script src="/pwa-install.js?v=3" defer></script>
 </body>

@@ -246,7 +246,7 @@
   function drawFavicon(colors, time) {
     const [c0, c1, c2, c3] = colors;
     ctx.clearRect(0, 0, 64, 64);
-    ctx.fillStyle = '#120d1f';
+    ctx.fillStyle = '#0c0a0b';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(0, 0, 64, 64, 14);
     else ctx.rect(0, 0, 64, 64);
@@ -314,29 +314,6 @@
   }
 
   // ---------- 「換圖示」按鈕與選擇視窗 ----------
-  const style = document.createElement('style');
-  style.textContent = `
-    .topbar-actions { display: flex; align-items: center; gap: 8px; }
-    .icon-picker-button {
-      display: inline-flex; align-items: center; gap: 7px;
-      min-height: 42px; padding: 4px 12px 4px 4px;
-      border: 1px solid var(--line, rgba(255,255,255,.14)); border-radius: 999px;
-      background: rgba(255,255,255,.055); color: inherit;
-      font: inherit; font-size: .8rem; font-weight: 800; cursor: pointer; touch-action: manipulation;
-    }
-    .icon-picker-button img { width: 32px; height: 32px; border-radius: 9px; box-shadow: 0 0 14px rgba(255,160,80,.25); }
-    .icon-dialog { max-height: min(88vh, 820px); overflow: auto; }
-    .icon-dialog h2 { margin: 4px 0 14px; }
-    .icon-preview { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-    .icon-preview img { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 12px 34px rgba(0,0,0,.45), 0 0 26px rgba(255,170,90,.18); }
-    .icon-preview strong { display: block; font-size: 1.05rem; }
-    .icon-preview small { color: var(--muted, rgba(255,255,255,.6)); line-height: 1.5; }
-    .icon-apply { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: rgba(255,179,98,.08); }
-    .icon-apply p { margin: 0; font-size: .84rem; line-height: 1.6; color: #eee4f5; }
-    .icon-apply .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
-    .icon-apply a.secondary-button { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
-  `;
-  document.head.appendChild(style);
 
   const topbar = document.querySelector('.topbar');
   const helpButton = document.getElementById('helpButton');
@@ -358,8 +335,7 @@
   dialog.className = 'help-dialog icon-dialog';
   dialog.id = 'iconDialog';
   dialog.innerHTML = `
-    <button class="dialog-close" type="button" aria-label="關閉">×</button>
-    <p class="eyebrow">APP ICON</p>
+    <button class="dialog-close" type="button" aria-label="關閉"><svg class="i"><use href="#i-close"></use></svg></button>
     <h2>更換 App 圖示</h2>
     <div class="icon-preview">
       <img id="iconPreviewImage" alt="" />
@@ -425,7 +401,7 @@
     installButton.hidden = true;
     applyButton.hidden = true;
     if (!flameColors) {
-      previewNote.textContent = '先在中央點火區點出火焰，圖示就會變成你的火。';
+      previewNote.textContent = '先敲擊火環點出火焰，圖示就會變成你的火。';
       applyText.textContent = '目前使用預設圖示。點出火焰後再回來這裡套用。';
     } else {
       previewNote.textContent = '圖示和你目前的火焰一模一樣，換火時也會跟著改變。';

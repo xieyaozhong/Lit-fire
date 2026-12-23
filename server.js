@@ -15,6 +15,7 @@ const BUMP_WINDOW_MS = 1700;
 const MATCH_COOLDOWN_MS = 2000;
 const REMOTE_GRACE_MS = 320;
 const FUSION_MAX_PARTS = 6;
+const LINEAGE_MAX = 12; // 一把火最多記得前面幾雙手的名字
 const RARITY_RANK = {
   ember: 1, azure: 1, dream: 1, forest: 1, spark: 1,
   rainbow: 2, frost: 2, thunder: 2, tide: 2,
@@ -121,6 +122,14 @@ function sanitizeName(value) {
   return name || '旅人';
 }
 
+/** 這把火走過的路：傳過幾次（passes）、前面每一雙手的暱稱（lineage，最近的在最後）。 */
+function validJourney(flame) {
+  const passes = Math.floor(Number(flame.passes));
+  if (!(passes > 0)) return {};
+  const names = Array.isArray(flame.lineage) ? flame.lineage : [];
+  return { passes: Math.min(passes, 99999), lineage: names.map(sanitizeName).slice(-LINEAGE_MAX) };
+}
+
 /** 融合火的資料：素材名稱、兩把原本的火（素材），以及這支手機自己帶來的是哪一把（home）。 */
 function validFusion(fusion, allowMaterials) {
   const result = { parts: fusion.parts.map((part) => String(part).slice(0, 12)).filter(Boolean).slice(0, FUSION_MAX_PARTS) };
@@ -153,6 +162,7 @@ function validFlame(flame, allowMaterials = true) {
       : [],
     bornAt: Number.isFinite(Number(flame.bornAt)) ? Number(flame.bornAt) : Date.now(),
     origin: String(flame.origin || '').slice(0, 30),
+    ...validJourney(flame),
     ...(Array.isArray(flame.fusion?.parts) ? { fusion: validFusion(flame.fusion, allowMaterials) } : {})
   };
 }
@@ -180,6 +190,7 @@ function roomState(room, currentDeviceId) {
     name: device.name,
     hasFlame: Boolean(device.flame),
     flameName: device.flame?.name || null,
+    flameColor: device.flame?.colors?.[1] || null,
     lastSeen: device.lastSeen,
     isCurrent: device.id === currentDeviceId
   }));
@@ -452,6 +463,8 @@ function transferFlame(source, sourceRoom, receiver, receiverRoom) {
     ...source.flame,
     id: makeId(),
     origin: source.flame.origin || source.name,
+    passes: (source.flame.passes || 0) + 1,
+    lineage: [...(source.flame.lineage || []), source.name].slice(-LINEAGE_MAX),
     receivedAt: now
   };
   // 傳來的融合火裡沒有接火者自己的素材
@@ -473,6 +486,7 @@ function transferFlame(source, sourceRoom, receiver, receiverRoom) {
     toId: receiver.id,
     toName: receiver.name,
     flameName: source.flame.name,
+    passes: receiver.flame.passes,
     colors: source.flame.colors
   };
   for (const device of [source, receiver]) {
@@ -734,6 +748,8 @@ const mimeTypes = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
   '.ico': 'image/x-icon'
 };
 
@@ -804,7 +820,8 @@ function stampUrl(webPath, fallback) {
 }
 
 function buildStampedIndex() {
-  const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  // 頁面自己記得是哪一版：從離線快取打開舊頁面時，才知道要更新
+  const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8').replace('<html lang="zh-Hant">', `<html lang="zh-Hant" data-version="${CLIENT_VERSION}">`);
   return Buffer.from(html.replace(/(src|href)="(\/[^"?#]+\.(?:js|css))(?:\?v=[^"]*)?"/g, (match, attr, webPath) => `${attr}="${stampUrl(webPath, webPath)}"`));
 }
 

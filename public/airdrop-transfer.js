@@ -205,14 +205,10 @@
 
   function buildInterface() {
     const transferPanel = document.querySelector('.transfer-panel');
-    const transferHeading = transferPanel?.querySelector('.section-heading p');
     const motionHint = document.getElementById('motionHint');
     const actions = document.querySelector('.transfer-actions');
     const joinPanel = document.getElementById('joinPanel');
 
-    if (transferHeading) {
-      transferHeading.textContent = '兩台手機開啟動作感測後，請用側邊或底部輕碰；也可以保持距離，同時做一次短促晃動。';
-    }
     if (motionHint) {
       motionHint.textContent = '請勿將兩支 iPhone 頂端靠近，以免觸發 NameDrop／AirDrop。';
     }
@@ -222,8 +218,7 @@
       note.id = 'airdropSafeNote';
       note.className = 'airdrop-safe-note';
       note.innerHTML = '<strong>避免誤觸 AirDrop</strong><span>使用手機側邊／底部輕碰，或不接觸、同時短促晃動。需要完全關閉時：設定 → 一般 → AirDrop → 關閉「將裝置靠近」。</span>';
-      const roleSelector = transferPanel.querySelector('.role-selector');
-      roleSelector?.insertAdjacentElement('beforebegin', note);
+      transferPanel.querySelector('.transfer-more .more-body')?.append(note);
     }
 
     if (actions && !document.getElementById('airdropFlameButton')) {
@@ -232,7 +227,7 @@
       button.className = 'secondary-button airdrop-flame-button';
       button.type = 'button';
       button.disabled = true;
-      button.innerHTML = '<span>◉</span> 用 AirDrop 傳火';
+      button.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-airdrop"></use></svg>用 AirDrop 傳火';
       button.addEventListener('click', shareFlame);
       actions.prepend(button);
     }
@@ -248,57 +243,8 @@
       if (joinButton) joinButton.textContent = hasPrivateRoom ? '加入並接火' : '開始並接火';
     }
 
-    const helpItems = document.querySelectorAll('#helpDialog li');
-    if (helpItems[3]) {
-      helpItems[3].textContent = '兩台手機啟用動作感測後，用側邊／底部輕碰，或保持距離同時短促晃動；不要把 iPhone 頂端靠在一起。';
-    }
-
     updateAirDropButton();
   }
 
-  const style = document.createElement('style');
-  style.textContent = `
-    .airdrop-safe-note,
-    .incoming-flame-notice {
-      display: grid;
-      gap: 4px;
-      margin: 12px 0 16px;
-      padding: 12px 14px;
-      border: 1px solid rgba(105, 231, 255, 0.2);
-      border-radius: 14px;
-      background: linear-gradient(135deg, rgba(22, 140, 255, 0.09), rgba(154, 92, 255, 0.08));
-      color: rgba(242, 247, 255, 0.78);
-      font-size: 0.78rem;
-      line-height: 1.55;
-    }
-
-    .airdrop-safe-note strong,
-    .incoming-flame-notice strong {
-      color: #e9ffff;
-      font-size: 0.82rem;
-    }
-
-    .incoming-flame-notice {
-      border-color: rgba(255, 173, 210, 0.24);
-      background: linear-gradient(135deg, rgba(255, 92, 168, 0.1), rgba(88, 86, 214, 0.09));
-    }
-
-    .airdrop-flame-button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-    }
-
-    .airdrop-flame-button.ready {
-      border-color: rgba(105, 231, 255, 0.34);
-      box-shadow: 0 0 22px rgba(22, 140, 255, 0.12);
-    }
-
-    .airdrop-flame-button:disabled {
-      opacity: 0.42;
-    }
-  `;
-  document.head.appendChild(style);
   buildInterface();
 })();

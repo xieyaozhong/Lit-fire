@@ -51,6 +51,9 @@
     flint: ['燧火', 'special', ['#fffbe8', '#ffd27a', '#ff7a3d', '#46546e'], '⟡', '它不是從節奏裡點出來的，而是兩個還沒有火的人，像敲擊燧石一樣連碰兩下，一起擦出的第一道火。象徵相遇、從零開始，以及兩個人一起創造的可能。']
   };
 
+  // 火譜與儀式也用同一份火焰資料
+  window.firePassFlames = { FLAMES, RARITY };
+
   const FINALIZE_MS = 1300;
   // 「停頓」最長可以到 1.25 秒（再久就會因為 1.3 秒沒點而直接成火）。
   const PAUSE_MAX = 1250;
@@ -118,17 +121,6 @@
   }
 
   const badge = ensureBadge();
-  const style = document.createElement('style');
-  style.textContent = `
-    .flame-rarity-badge{display:inline-flex;width:fit-content;margin:4px 0 6px;padding:3px 9px;border:1px solid rgba(255,255,255,.18);border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.12em;color:rgba(255,255,255,.9);background:rgba(255,255,255,.06)}
-    .flame-rarity-badge[hidden]{display:none!important}.flame-rarity-badge[data-rarity="rare"]{color:#8fe9ff}.flame-rarity-badge[data-rarity="epic"]{color:#d7adff}.flame-rarity-badge[data-rarity="special"]{color:#ffe89a}
-    .ignition-button[data-flame-type="blue-party"] .ignition-ring,.ignition-button[data-flame-type="blue-party"] .ignition-core{animation:rarity-blue-blink .92s steps(2,end) infinite!important}
-    .ignition-button[data-flame-type="pure-spark"] .ignition-ring{animation:rarity-pure-ring 3.4s ease-in-out infinite!important}
-    @keyframes rarity-blue-blink{0%,42%{opacity:1;filter:brightness(1.45)}50%,92%{opacity:.16;filter:brightness(.55)}}
-    @keyframes rarity-pure-flame{0%,100%{transform:scale(.98);filter:brightness(1.04)}50%{transform:scale(1.055);filter:brightness(1.48)}}
-    @keyframes rarity-pure-ring{0%,100%{transform:scale(.99);filter:brightness(.92);opacity:.78}50%{transform:scale(1.035);filter:brightness(1.32);opacity:1}}
-  `;
-  document.head.appendChild(style);
 
   function addRipple() {
     if (!tapRipples) return;
@@ -156,7 +148,7 @@
     }
     if (tempoLabel) tempoLabel.textContent = values.length ? `${Math.round(60000 / mean(values))} BPM` : '-- BPM';
     if (ignitionText && !locked) {
-      ignitionText.innerHTML = taps.length ? `${taps.length} 下<br>等待成火` : '點擊<br>點火';
+      ignitionText.innerHTML = ['用你的節奏<br>敲亮炭火', '再敲兩下', '再敲一下'][taps.length] || '停手<br>火就會成形';
     }
   }
 
@@ -416,6 +408,11 @@
   function showLuckyToast(name) {
     const toast = document.getElementById('toast');
     if (!toast) return;
+    // 命名的儀式還在進行，等它結束再說
+    if (document.body.classList.contains('rite')) {
+      window.setTimeout(() => showLuckyToast(name), 500);
+      return;
+    }
     toast.textContent = `幸運！這次的節奏意外點燃了「${name}」`;
     toast.classList.add('show');
     window.setTimeout(() => toast.classList.remove('show'), 3200);

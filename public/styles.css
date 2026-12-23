@@ -1,912 +1,761 @@
+/* 傳火計畫
+   鍛鐵與炭火：沒有火的時候，整個畫面是冷的鐵與灰；點著之後，每一道刻痕都透出那把火的顏色。
+   大膽只用在一個地方——火環。其餘都安靜。
+   --fire-rgb 由 fire-atmosphere.js 依目前火焰（含變體、融合的漸變）更新。 */
+
+@font-face {
+  font-family: 'Fire Serif';
+  src: url('/fire-serif.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
-  --bg: #090711;
-  --panel: rgba(23, 17, 37, 0.82);
-  --panel-strong: rgba(30, 22, 48, 0.96);
-  --line: rgba(255, 255, 255, 0.12);
-  --text: #fff9f0;
-  --muted: #b8aec8;
-  --warm: #ff9e44;
-  --warm-2: #ff5a36;
-  --accent: #ffc86b;
-  --success: #6de0a7;
-  --danger: #ff6d87;
-  --shadow: 0 22px 70px rgba(0, 0, 0, 0.42);
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --char: #0c0a0b;
+  --iron-deep: #131011;
+  --iron: #1d181a;
+  --iron-lift: #30292c;
+  --ash: #a3988e;
+  --ash-dim: #6d635d;
+  --bone: #f2e8db;
+  --fire-rgb: 255, 146, 58;
+  --fire-light-rgb: 255, 214, 160;
+  --serif: 'Fire Serif', 'Songti TC', 'Noto Serif CJK TC', 'Noto Serif TC', 'PMingLiU', serif;
+  --sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Noto Sans CJK TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --ring: min(82vw, 340px, 45vh);
+  --ring: min(82vw, 340px, 45svh);
+  --cool: cubic-bezier(.16, .7, .24, 1); /* 冷卻：快熱慢冷 */
 }
 
-* {
-  box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
-}
+*, *::before, *::after { box-sizing: border-box; }
 
 html {
-  min-height: 100%;
-  background: var(--bg);
+  background: var(--char);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
-  min-height: 100%;
   margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  color: var(--bone);
+  font: 400 1rem/1.7 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
-  color: var(--text);
-  font-family: ui-rounded, "SF Pro Rounded", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
-  background:
-    radial-gradient(circle at 50% -10%, rgba(130, 70, 180, 0.26), transparent 38%),
-    linear-gradient(180deg, #120d1f 0%, #090711 48%, #05040a 100%);
 }
 
-button,
-input {
-  font: inherit;
-}
-
-button {
-  color: inherit;
-}
-
-button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
-#ambientCanvas {
+/* 霧面的顆粒，也蓋掉大片火光漸層的色帶 */
+body::before {
+  content: '';
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  z-index: 1;
+  background: url('/grain.png') 0 0 / 72px 72px;
+  opacity: .8;
   pointer-events: none;
-  opacity: 0.75;
 }
 
+h1, h2, h3, p, ol { margin: 0; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+a { color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid rgb(var(--fire-light-rgb)); outline-offset: 4px; }
+
+[hidden], .hidden { display: none !important; }
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.icon-shelf { position: absolute; width: 0; height: 0; overflow: hidden; }
+.i {
+  width: 22px; height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- 背景的光 ---------- */
+#ambientCanvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.fire-light, .night-glow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 0; will-change: transform, opacity; }
+.fire-light { border-radius: 50%; opacity: 0; }
+.night-glow {
+  width: 100vw; height: 100vh;
+  background: radial-gradient(ellipse 90% 46% at 74% -8%, rgba(150, 170, 215, .13), transparent 70%);
+  transition: opacity 1.8s ease;
+}
+.ember-layer { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 55; }
+.fire-bloom { position: fixed; left: 0; top: 0; border-radius: 50%; pointer-events: none; z-index: 60; opacity: 0; will-change: transform, opacity; }
+
+/* ---------- 版面 ---------- */
 .app-shell {
   position: relative;
-  z-index: 1;
-  width: min(760px, 100%);
+  z-index: 2;
+  width: min(100%, 480px);
   margin: 0 auto;
-  padding: calc(22px + var(--safe-top)) 16px calc(48px + var(--safe-bottom));
+  padding:
+    calc(8px + env(safe-area-inset-top))
+    calc(20px + env(safe-area-inset-right))
+    calc(44px + env(safe-area-inset-bottom))
+    calc(20px + env(safe-area-inset-left));
 }
 
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 4px 4px 24px;
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; }
+.brand { min-width: 0; transition: opacity .8s ease; }
+.brand-name { display: block; font: 600 1.06rem/1.3 var(--serif); letter-spacing: .16em; white-space: nowrap; }
+.room-strip { display: flex; align-items: center; gap: 7px; font-size: .75rem; line-height: 1.4; color: var(--ash); white-space: nowrap; }
+.room-strip strong { font-weight: 500; letter-spacing: .04em; }
+.room-strip .mini-label { display: none; }
+body[data-mode='room'] .room-strip .mini-label { display: inline; }
+body[data-mode='room'] .room-strip strong { color: var(--bone); letter-spacing: .14em; }
+body[data-stage='join'] .brand { opacity: 0; pointer-events: none; }
+/* 開始畫面要一眼看到「開始傳火」：螢幕矮就把環縮小一點 */
+body[data-stage='join'] { --ring: max(180px, min(82vw, 340px, 100vh - 446px)); --ring: max(180px, min(82vw, 340px, 100svh - 446px)); }
+.badge { display: inline-flex; align-items: center; gap: 6px; }
+.badge::before {
+  content: '';
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ash-dim);
+  transition: background .6s ease, box-shadow .6s ease;
 }
+.badge.online::before { background: rgb(var(--fire-rgb)); box-shadow: 0 0 8px rgba(var(--fire-rgb), .9); }
 
-.eyebrow {
-  margin: 0 0 5px;
-  color: var(--accent);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.2em;
-}
-
-h1,
-h2,
-h3,
-p {
-  margin-top: 0;
-}
-
-h1 {
-  margin-bottom: 0;
-  font-size: clamp(2rem, 7vw, 3.2rem);
-  line-height: 1;
-  letter-spacing: -0.04em;
-}
-
-h2 {
-  margin-bottom: 6px;
-  font-size: clamp(1.3rem, 5vw, 1.72rem);
-  letter-spacing: -0.025em;
-}
-
-h3 {
-  margin-bottom: 4px;
-  font-size: 1.2rem;
-}
-
-p {
-  color: var(--muted);
-  line-height: 1.65;
-}
-
-.hidden {
-  display: none !important;
-}
-
-.panel {
-  border: 1px solid var(--line);
-  border-radius: 28px;
-  background: linear-gradient(180deg, rgba(35, 25, 54, 0.9), rgba(17, 13, 28, 0.92));
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
-}
-
-.join-panel,
-.ignition-panel,
-.transfer-panel {
-  padding: 22px;
-}
-
-.experience {
-  display: grid;
-  gap: 18px;
-}
-
-.compact-panel {
-  padding: 15px 17px;
-}
-
-.room-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  position: sticky;
-  top: calc(8px + var(--safe-top));
-  z-index: 20;
-}
-
-.room-strip strong {
-  display: block;
-  margin-top: 2px;
-  font-size: 1.45rem;
-  letter-spacing: 0.16em;
-}
-
-.room-actions,
-.button-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-}
-
-.section-heading {
-  display: grid;
-  grid-template-columns: 46px 1fr;
-  gap: 12px;
-  align-items: start;
-  margin-bottom: 20px;
-}
-
-.section-heading p {
-  margin-bottom: 0;
-  font-size: 0.93rem;
-}
-
-.step {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  aspect-ratio: 1;
-  border: 1px solid rgba(255, 200, 107, 0.32);
-  border-radius: 50%;
-  color: var(--accent);
-  background: rgba(255, 200, 107, 0.06);
-  font-weight: 800;
-}
-
-.field {
-  display: grid;
-  gap: 8px;
-  margin: 15px 0;
-}
-
-.field span,
-.sensitivity-row span {
-  color: #eee7f8;
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
-input[type="text"],
-input:not([type]) {
-  width: 100%;
-  min-height: 52px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 0 15px;
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.055);
-}
-
-#roomInput {
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-}
-
-.primary-button,
-.secondary-button,
-.small-button,
-.icon-button,
-.role-button {
-  border: 0;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.primary-button,
-.secondary-button {
-  min-height: 48px;
-  border-radius: 16px;
-  padding: 0 17px;
-  font-weight: 800;
-}
-
-.primary-button {
-  color: #271408;
-  background: linear-gradient(135deg, #ffd77e, #ff9d4c 58%, #ff6a3d);
-  box-shadow: 0 12px 28px rgba(255, 112, 52, 0.25);
-}
-
-.secondary-button {
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.065);
-}
-
-.small-button {
-  min-height: 34px;
-  border-radius: 12px;
-  padding: 0 12px;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 0.82rem;
-  font-weight: 750;
-}
-
-.small-button.ghost {
-  border: 1px solid var(--line);
-  background: transparent;
-}
-
-.small-button:disabled,
-.primary-button:disabled,
-.secondary-button:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
+.topbar-actions { display: flex; align-items: center; gap: 2px; margin-right: -9px; }
 .icon-button {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  aspect-ratio: 1;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.055);
-  font-weight: 900;
+  position: relative;
+  display: grid; place-items: center;
+  width: 42px; height: 42px;
+  padding: 0; border: 0; border-radius: 50%;
+  background: none;
+  color: var(--ash);
+  transition: color .5s var(--cool);
 }
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
-  color: #ffe5bd;
-  background: rgba(255, 168, 77, 0.12);
-  font-size: 0.76rem;
-  font-weight: 800;
+.icon-button:hover, .icon-button.hot { color: var(--bone); }
+.icon-button.spinning .i { animation: turn .8s linear infinite; }
+.icon-button.muted { color: var(--ash-dim); }
+.icon-button.has-update::before {
+  content: '';
+  position: absolute; top: 8px; right: 8px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: rgb(var(--fire-rgb)); box-shadow: 0 0 9px rgb(var(--fire-rgb));
 }
-
-.badge.online {
-  color: #caffdf;
-  background: rgba(80, 210, 138, 0.13);
+.icon-picker-button {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 42px; padding: 0 8px 0 6px;
+  border: 0; border-radius: 10px;
+  background: none;
+  color: var(--ash);
+  font-size: .8rem;
 }
+.icon-picker-button img { width: 28px; height: 28px; border-radius: 7px; box-shadow: 0 0 0 1px #000, 0 0 0 2px rgba(255, 240, 225, .1); }
+@media (max-width: 400px) { .icon-picker-button span { display: none; } }
 
-.inline-message {
-  min-height: 22px;
-  margin: 12px 0 0;
-  color: #ffd2c1;
-  font-size: 0.88rem;
+/* 刻線：上緣是影子、下緣是反光；有火時從刻痕裡透出光 */
+.panel { position: relative; margin-top: 30px; padding-top: 26px; }
+.panel::before, .panel::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; pointer-events: none; }
+.panel::before {
+  background:
+    linear-gradient(90deg, transparent, #000 14% 86%, transparent) 0 0 / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, rgba(255, 238, 220, .13) 14% 86%, transparent) 0 100% / 100% 1px no-repeat;
 }
-
-.ignition-panel {
-  overflow: hidden;
+.panel::after {
+  height: 26px; top: 0;
+  background:
+    linear-gradient(90deg, transparent 8%, rgba(var(--fire-rgb), .85) 50%, transparent 92%) 0 0 / 100% 1px no-repeat,
+    radial-gradient(50% 100% at 50% 0, rgba(var(--fire-rgb), .16), transparent);
+  opacity: 0;
+  transition: opacity 1.6s ease;
 }
+html.fire-lit .panel::after { opacity: 1; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel-head h2 { font-size: 1.18rem; letter-spacing: .12em; }
 
+/* ---------- 按鈕：手指碰到的地方會熱起來，離開後慢慢冷 ---------- */
+.heats { position: relative; }
+.heats::after {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(96px 78px at var(--hx, 50%) var(--hy, 100%), rgba(var(--fire-light-rgb), .6), rgba(var(--fire-rgb), .34) 44%, transparent 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.3s var(--cool);
+}
+.heats.hot::after { opacity: 1; transition-duration: .05s; }
+
+.primary-button, .secondary-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  border: 1px solid #000;
+  border-radius: 8px;
+  text-decoration: none;
+  transition: transform .5s var(--cool), box-shadow .8s var(--cool), opacity .4s ease;
+}
+.primary-button:active, .secondary-button:active { transform: translateY(1px) scale(.992); transition-duration: .06s; }
+.primary-button {
+  width: 100%; min-height: 56px; padding: 0 20px;
+  color: #fff8ee;
+  font: 600 1.14rem/1 var(--serif);
+  letter-spacing: .2em; text-indent: .2em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .65);
+  /* 一塊從底下燒紅的鐵板 */
+  background:
+    radial-gradient(78% 105% at 50% 122%, rgba(var(--fire-light-rgb), .92), rgba(var(--fire-rgb), .82) 30%, rgba(var(--fire-rgb), .22) 66%, transparent 88%),
+    linear-gradient(180deg, #3b3235, #251f21 58%, #1b1618);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .17),
+    inset 0 -1px 0 rgba(var(--fire-light-rgb), .65),
+    0 14px 30px -16px rgba(var(--fire-rgb), .95),
+    0 1px 0 rgba(0, 0, 0, .8);
+}
+.secondary-button {
+  min-height: 48px; padding: 0 16px;
+  color: var(--bone);
+  font-size: .95rem;
+  background: linear-gradient(180deg, #2b2527, #1c1719);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 1px 0 rgba(0, 0, 0, .7);
+}
+.primary-button:disabled, .secondary-button:disabled { opacity: .42; }
+.small-button {
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 44px; padding: 0 12px; margin-right: -12px;
+  border: 0; border-radius: 8px;
+  background: none;
+  color: var(--bone);
+  font-size: .92rem;
+}
+.small-button .i { width: 19px; height: 19px; color: rgb(var(--fire-rgb)); }
+.small-button.ghost { color: var(--ash); }
+
+/* ---------- 火環 ---------- */
+.hearth { position: relative; }
 .ignition-stage {
   position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 360px;
-  margin: 0 -10px;
-  isolation: isolate;
+  display: grid; place-items: center;
+  height: calc(var(--ring) * 1.07);
+  margin: 2px 0 4px;
 }
-
-.ignition-stage::before {
-  content: "";
-  position: absolute;
-  width: 320px;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 148, 82, 0.18), rgba(121, 58, 190, 0.08) 46%, transparent 72%);
-  filter: blur(10px);
-}
-
-#flameCanvas {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
+#flameCanvas { display: none; }
 .ignition-button {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: min(54vw, 220px);
-  aspect-ratio: 1;
-  border: 0;
-  border-radius: 50%;
-  color: #fff6e7;
-  background: transparent;
-  cursor: pointer;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-user-select: none;
-  overflow: visible;
+  width: var(--ring); height: var(--ring);
+  padding: 0; border: 0; border-radius: 50%;
+  background: none;
 }
-
-.ignition-core,
-.ignition-ring {
-  position: absolute;
-  inset: 0;
+.ignition-button:focus-visible { outline-offset: 10px; }
+/* 環裡的深處 */
+.ignition-button::before {
+  content: '';
+  position: absolute; inset: 9.4%;
   border-radius: 50%;
+  background: radial-gradient(circle at 50% 78%, #171112, #0a0708 58%, #060405);
+  box-shadow: inset 0 14px 34px #000;
 }
-
+.ignition-ring, .ignition-core { position: absolute; inset: -4%; pointer-events: none; }
+.ignition-ring { background: url('/ring-iron.webp') center / 100% 100% no-repeat; }
+/* 火照在鐵上的光：遮罩是算好的打光，顏色是火的顏色，明暗由 persistent-flame.js 跟著火閃 */
 .ignition-core {
-  z-index: 0;
+  background: linear-gradient(rgb(var(--fire-rgb)), rgb(var(--fire-rgb)));
+  -webkit-mask: url('/ring-light.webp') center / 100% 100% no-repeat;
+  mask: url('/ring-light.webp') center / 100% 100% no-repeat;
+  opacity: 0;
+  will-change: opacity;
 }
-
-.ignition-ring {
-  z-index: 3;
-  pointer-events: none;
-}
-
-.ignition-core {
-  border: 1px solid rgba(255, 238, 204, 0.14);
-  background:
-    radial-gradient(circle at 50% 33%, rgba(255, 255, 255, 0.15), transparent 16%),
-    radial-gradient(circle at 50% 45%, rgba(255, 181, 112, 0.08), rgba(30, 17, 48, 0.3) 46%, rgba(10, 7, 18, 0.95) 74%);
-  box-shadow:
-    inset 0 0 58px rgba(255, 255, 255, 0.04),
-    inset 0 -16px 42px rgba(8, 5, 15, 0.66),
-    0 0 0 10px rgba(255, 255, 255, 0.015),
-    0 0 84px rgba(255, 125, 64, 0.14);
-  transition: transform 140ms ease, filter 250ms ease, box-shadow 250ms ease, border-color 250ms ease;
-}
-
-.ignition-core::before,
+/* 沒有火時，只有底下的炭映在環的下緣 */
+.ignition-button:not(.lit):not(.gathering) .ignition-core { background: radial-gradient(circle at 50% 90%, rgb(var(--fire-rgb)), rgba(var(--fire-rgb), .3) 26%, transparent 46%); }
 .ignition-core::after {
-  content: "";
-  position: absolute;
+  content: '';
+  position: absolute; inset: 0;
+  background: radial-gradient(circle at 50% 60%, rgba(var(--fire-light-rgb), .9), rgba(var(--fire-light-rgb), 0) 62%);
+}
+.ignition-button:not(.lit) .ignition-core::after { display: none; }
+#persistentFlameCanvas { position: absolute; inset: -2%; width: 104%; height: 104%; z-index: 3; pointer-events: none; }
+.fire-marks { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: visible; }
+
+/* 火印：每敲一下，就在環上烙一道 */
+.fire-marks .track { fill: none; stroke: rgb(var(--mark-rgb, 255, 146, 58)); stroke-linecap: round; opacity: 0; transition: opacity .9s ease; }
+.fire-marks .track.wide { stroke-width: 2.6; }
+.fire-marks .track.thin { stroke-width: .7; }
+.fire-marks.tapping .track.wide { opacity: .16; transition-duration: .2s; }
+.fire-marks.tapping .track.thin { opacity: .55; transition-duration: .2s; }
+.fire-marks .tip { opacity: 0; transition: opacity .5s ease; }
+.fire-marks.tapping .tip { opacity: 1; transition-duration: .1s; }
+.fire-marks .mark { transform-box: view-box; transform-origin: 50px 50px; transition: transform .5s var(--cool), opacity .9s ease; }
+.fire-marks .cut { fill: #070405; opacity: .92; }
+.fire-marks .edge { fill: none; stroke: rgba(255, 240, 225, .2); stroke-width: .28; }
+.fire-marks .heat { fill: rgb(var(--mark-rgb, 255, 146, 58)); transition: opacity 1.4s ease; }
+.fire-marks .core { fill: #fff3da; opacity: .5; transition: opacity 1.4s ease; }
+.fire-marks .halo { opacity: .55; transition: opacity 1.4s ease; }
+.fire-marks .mark.new .core { animation: mark-core 1.7s var(--cool) both; }
+.fire-marks .mark.new .halo { animation: mark-halo 1.7s var(--cool) both; }
+.fire-marks.cold .heat { opacity: .12; }
+.fire-marks.cold .core, .fire-marks.cold .halo { opacity: 0; }
+.fire-marks.gone .mark { opacity: 0; }
+@keyframes mark-core { 0%, 14% { opacity: 1; } 100% { opacity: .5; } }
+@keyframes mark-halo { 0%, 10% { opacity: 1; } 100% { opacity: .55; } }
+
+/* 有變體的火：環的內緣鑲一圈細線 */
+.flame-variant-overlay { position: absolute; inset: 9.1%; z-index: 2; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity 1.2s ease .5s; }
+#ignitionButton[data-flame-variant] .flame-variant-overlay { opacity: 1; }
+.flame-variant-overlay::before {
+  content: '';
+  position: absolute; inset: 0;
   border-radius: 50%;
-  pointer-events: none;
-}
-
-.ignition-core::before {
-  inset: 12%;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 0 26px rgba(255, 255, 255, 0.04);
-}
-
-.ignition-core::after {
-  inset: 17%;
-  background: radial-gradient(circle at 50% 30%, rgba(255, 245, 222, 0.18), rgba(255, 255, 255, 0.02) 28%, transparent 60%);
-  opacity: 0.85;
-}
-
-.ignition-ring {
-  inset: -14px;
-  border: 1px solid rgba(255, 223, 176, 0.16);
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.025),
-    0 0 18px rgba(255, 175, 112, 0.12),
-    inset 0 0 26px rgba(255, 255, 255, 0.04);
-  animation: slow-spin 18s linear infinite;
-}
-
-.ignition-button:active .ignition-core,
-.ignition-button.tapped .ignition-core {
-  transform: scale(0.94);
-  filter: brightness(1.2);
-}
-
-.ignition-button.lit .ignition-core {
-  border-color: color-mix(in srgb, var(--flame-primary, #ff9b45) 44%, white);
-  background:
-    radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.22), transparent 14%),
-    radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--flame-primary, #ff9b45) 13%, transparent), rgba(28, 17, 45, 0.36) 44%, rgba(8, 5, 14, 0.96) 74%);
-  box-shadow:
-    inset 0 0 70px color-mix(in srgb, var(--flame-primary, #ff9b45) 8%, transparent),
-    inset 0 -18px 44px rgba(5, 4, 13, 0.72),
-    0 0 0 10px rgba(255, 255, 255, 0.02),
-    0 0 115px color-mix(in srgb, var(--flame-primary, #ff9b45) 26%, transparent);
-}
-
-.ignition-button.lit .ignition-ring {
-  border-color: color-mix(in srgb, var(--flame-primary, #ff9b45) 34%, rgba(255, 255, 255, 0.18));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--flame-secondary, #ff533b) 18%, transparent),
-    0 0 26px color-mix(in srgb, var(--flame-primary, #ff9b45) 24%, transparent),
-    inset 0 0 30px color-mix(in srgb, var(--flame-secondary, #ff533b) 12%, transparent);
+  background: conic-gradient(from 0deg, rgba(var(--variant-glow), .15), rgb(var(--variant-glow)) 14%, rgba(var(--variant-glow), .2) 32%, rgba(var(--variant-glow), .75) 52%, rgba(var(--variant-glow), .12) 68%, rgb(var(--variant-glow)) 86%, rgba(var(--variant-glow), .15));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.4px));
+  animation: turn 26s linear infinite;
 }
 
 .ignition-text {
-  position: relative;
+  position: absolute; left: 14%; right: 14%; top: 33%;
   z-index: 4;
-  font-size: 1.08rem;
-  font-weight: 850;
-  line-height: 1.35;
-  text-shadow: 0 2px 14px #000, 0 0 18px rgba(0, 0, 0, 0.9);
+  font: 600 1.14rem/1.75 var(--serif);
+  letter-spacing: .16em; text-indent: .16em;
+  color: rgba(242, 232, 219, .74);
+  text-shadow: 0 1px 10px #000;
   pointer-events: none;
-  transition: transform 260ms ease, opacity 260ms ease, font-size 260ms ease;
+  transition: opacity .8s ease, color .8s ease;
 }
+.ignition-button.lit .ignition-text { opacity: 0; }
+.ignition-button.gathering .ignition-text { opacity: 0; transition-duration: .3s; }
+body[data-stage='join'] .ignition-text { opacity: 0; }
+body[data-stage='join'] .ignition-button { pointer-events: none; }
+.tap-ripples { display: none; }
 
-.ignition-button.lit .ignition-text {
-  transform: translateY(74px);
-  opacity: 0.82;
-  font-size: 0.76rem;
-  letter-spacing: 0.08em;
+/* ---------- 開始畫面 ---------- */
+.join-panel { text-align: center; padding: 6px 0 0; }
+.join-panel h1 { font-size: clamp(2.3rem, 12vw, 3.1rem); line-height: 1.25; letter-spacing: .18em; text-indent: .18em; }
+.join-panel .section-heading p { margin-top: 10px; color: var(--ash); font-size: .96rem; line-height: 1.85; }
+.field { display: block; text-align: left; }
+.field > span { display: block; color: var(--ash); font-size: .84rem; }
+.field input {
+  width: 100%; min-height: 48px; padding: 4px 2px;
+  border: 0; border-radius: 0;
+  background:
+    linear-gradient(#000, #000) 0 calc(100% - 1px) / 100% 1px no-repeat,
+    linear-gradient(rgba(255, 238, 220, .2), rgba(255, 238, 220, .2)) 0 100% / 100% 1px no-repeat;
+  font-size: 1.2rem;
+  caret-color: rgb(var(--fire-rgb));
+  transition: background-size .8s var(--cool);
 }
-
-.tap-ripples {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
+.field input::placeholder { color: var(--ash-dim); }
+.field input:focus {
+  outline: none;
+  background:
+    linear-gradient(90deg, rgba(var(--fire-rgb), .1), rgb(var(--fire-rgb)) 50%, rgba(var(--fire-rgb), .1)) 0 100% / 100% 1px no-repeat,
+    radial-gradient(60% 16px at 50% 100%, rgba(var(--fire-rgb), .24), transparent) 0 100% / 100% 18px no-repeat;
 }
-
-.tap-ripple {
-  position: absolute;
-  width: 180px;
-  aspect-ratio: 1;
-  border: 2px solid rgba(255, 214, 151, 0.68);
-  border-radius: 50%;
-  animation: ripple 680ms ease-out forwards;
+.name-field { margin: 22px 0 20px; }
+.name-field input { text-align: center; }
+.name-field > span { text-align: center; }
+#roomInput { letter-spacing: .3em; text-transform: uppercase; }
+.inline-message { min-height: 1.7em; margin-top: 10px; color: var(--ash); font-size: .88rem; }
+.incoming-flame-notice {
+  display: grid; gap: 2px;
+  margin: 16px 0 0; padding: 12px 14px;
+  border-radius: 8px;
+  background: radial-gradient(90% 130% at 50% 130%, rgba(var(--fire-rgb), .3), transparent), rgba(255, 240, 225, .04);
+  font-size: .88rem; color: var(--ash);
 }
+.incoming-flame-notice strong { font: 600 1.02rem/1.6 var(--serif); color: var(--bone); letter-spacing: .08em; }
 
-.rhythm-readout {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 16px;
-  align-items: end;
-  margin-top: -6px;
-  padding: 0 2px;
+.more { margin-top: 14px; }
+.more > summary {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 4px;
+  color: var(--ash); font-size: .92rem;
+  cursor: pointer; list-style: none;
 }
-
-.mini-label {
-  display: block;
-  color: #a99dbb;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::after {
+  content: '';
+  width: 7px; height: 7px; margin-top: -4px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  transition: transform .35s var(--cool), margin .35s var(--cool);
 }
+.more[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
+.more-body { display: grid; gap: 14px; padding: 8px 0 4px; text-align: left; }
+.more-body p { color: var(--ash); font-size: .9rem; line-height: 1.75; }
+.private-room #joinRoomButton { width: 100%; }
 
-.rhythm-dots {
-  display: flex;
-  align-items: center;
-  min-height: 30px;
-  gap: 6px;
-  margin-top: 5px;
+/* ---------- 這把火 ---------- */
+.experience { animation: surface 1s ease both; }
+.flame-card { position: relative; text-align: center; }
+#flameName {
+  font-size: 2.1rem; line-height: 1.3;
+  letter-spacing: .14em; text-indent: .14em;
+  color: var(--bone);
+  text-shadow: 0 0 34px rgba(var(--fire-rgb), .5), 0 1px 0 rgba(0, 0, 0, .8);
+  text-wrap: balance;
 }
-
-.rhythm-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ffb362;
-  box-shadow: 0 0 14px rgba(255, 158, 68, 0.5);
+#flameName[data-long] { font-size: 1.5rem; letter-spacing: .08em; text-indent: .08em; line-height: 1.5; }
+.flame-card.empty #flameName { font-size: 1.36rem; color: var(--ash); text-shadow: none; }
+.flame-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; min-height: 26px; margin-top: 6px; color: var(--ash); font-size: .84rem; }
+.flame-card.empty .flame-tags { display: none; }
+/* 稀有度越高，印得越重 */
+.flame-rarity-badge, .flame-fusion-badge {
+  display: inline-block;
+  padding: 1px 6px 1px 9px;
+  border: 1px solid rgba(163, 152, 142, .42);
+  border-radius: 2px;
+  font: 600 .84rem/1.6 var(--serif);
+  letter-spacing: .2em;
+  color: var(--ash);
 }
+.flame-rarity-badge[data-rarity='rare'] { border-color: rgba(var(--fire-rgb), .6); color: var(--bone); }
+.flame-rarity-badge[data-rarity='epic'] { border-color: rgb(var(--fire-rgb)); color: rgb(var(--fire-light-rgb)); box-shadow: 0 0 16px -2px rgba(var(--fire-rgb), .6), inset 0 0 12px rgba(var(--fire-rgb), .28); }
+.flame-rarity-badge[data-rarity='special'] { border-color: transparent; background: rgb(var(--fire-light-rgb)); color: #1a1012; box-shadow: 0 0 22px rgba(var(--fire-rgb), .75); }
+.flame-fusion-badge { border-color: rgba(var(--fire-rgb), .6); color: var(--bone); }
+.flame-rarity-badge[hidden], .flame-fusion-badge[hidden] { display: none; }
+.flame-tempo { font-variant-numeric: tabular-nums; }
+#flameDescription { max-width: 23em; margin: 10px auto 0; color: #cfc3b6; font-size: .95rem; line-height: 1.9; text-wrap: pretty; }
+.flame-card.empty #flameDescription { color: var(--ash); }
+.flame-variant-note { max-width: 23em; margin: 8px auto 0; font-size: .88rem; line-height: 1.75; color: rgb(var(--variant-glow, 255, 214, 160)); text-wrap: balance; }
+.flame-variant-note b { font: 600 .95rem/1.6 var(--serif); letter-spacing: .08em; margin-right: .5em; }
+.flame-lineage { margin: 10px auto 0; color: var(--ash); font-size: .86rem; line-height: 1.75; text-wrap: balance; }
+.flame-lineage b { color: var(--bone); font-weight: 500; }
 
-.rhythm-gap {
-  height: 2px;
-  max-width: 40px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.17);
+.flame-actions { display: flex; justify-content: center; gap: 4px; margin-top: 12px; }
+.quiet-button {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 48px; min-width: 92px; padding: 0 14px;
+  border: 0; border-radius: 10px;
+  background: none;
+  color: var(--ash);
+  font: 600 .98rem/1 var(--serif);
+  letter-spacing: .1em;
+  transition: color .6s var(--cool), opacity .6s ease;
 }
-
-.tempo-box {
-  text-align: right;
+.quiet-button .i { width: 20px; height: 20px; color: rgb(var(--fire-rgb)); transition: color 1.4s ease; }
+html:not(.fire-lit) .quiet-button .i { color: var(--ash-dim); }
+.quiet-button small { font: 500 .78rem/1 var(--sans); letter-spacing: 0; color: var(--ash); font-variant-numeric: tabular-nums; }
+.quiet-button.hot { color: var(--bone); }
+.flame-card.empty .hold-button { display: none; }
+/* 按住熄滅：底線隨時間變長 */
+.hold-button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; }
+.hold-button::before {
+  content: '';
+  position: absolute; left: 14px; right: 14px; bottom: 5px; height: 2px;
+  border-radius: 1px;
+  background: rgb(var(--fire-light-rgb));
+  box-shadow: 0 0 10px rgb(var(--fire-rgb));
+  transform: scaleX(0); transform-origin: 0 50%;
+  opacity: 0;
+  transition: transform .5s var(--cool), opacity .5s ease;
 }
+.hold-button.holding::before { transform: scaleX(1); opacity: 1; transition: transform var(--hold, 1.1s) linear, opacity .1s ease; }
+.hold-button.holding { color: var(--bone); }
 
-.tempo-box strong {
-  display: block;
-  margin-top: 4px;
-  font-size: 1.1rem;
+/* ---------- 傳火 ---------- */
+.transfer-status { display: grid; grid-template-columns: 46px 1fr; gap: 14px; align-items: start; min-height: 5.6em; }
+.status-icon {
+  display: grid; place-items: center;
+  width: 46px; height: 46px; border-radius: 50%;
+  color: var(--ash);
+  background: radial-gradient(circle at 50% 30%, #2a2426, #151112);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .13), 0 0 0 1px #000;
+  transition: color 1s ease, box-shadow 1s ease;
 }
+html.fire-lit .status-icon { color: rgb(var(--fire-light-rgb)); box-shadow: inset 0 -8px 16px -6px rgba(var(--fire-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .13), 0 0 0 1px #000; }
+.transfer-status strong { display: block; font: 600 1.24rem/1.5 var(--serif); letter-spacing: .1em; }
+.transfer-status p { margin-top: 2px; color: var(--ash); font-size: .93rem; line-height: 1.75; }
+.transfer-status.searching .status-icon .i { animation: turn 1s linear infinite; }
+.transfer-status.success .status-icon { color: #fff6e6; box-shadow: 0 0 0 1px #000, 0 0 26px rgba(var(--fire-rgb), .9), inset 0 0 18px rgba(var(--fire-rgb), .9); }
 
-.flame-card {
-  display: grid;
-  grid-template-columns: 52px 1fr auto;
-  align-items: center;
-  gap: 14px;
-  margin-top: 18px;
-  padding: 15px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.045);
-  transition: border-color 250ms ease, background 250ms ease;
+.motion-card { display: grid; gap: 14px; margin-top: 18px; }
+.motion-visual { display: grid; grid-template-columns: 46px 1fr; gap: 14px; align-items: center; }
+.motion-visual strong { display: block; font-weight: 600; font-size: .98rem; line-height: 1.5; }
+.motion-visual p { color: var(--ash); font-size: .88rem; line-height: 1.65; }
+.motion-orb {
+  justify-self: center;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: radial-gradient(circle at 38% 30%, #4a4144, #1a1517 70%);
+  box-shadow: 0 0 0 1px #000, 0 0 0 7px rgba(255, 240, 225, .035);
+  transition: background .8s ease, box-shadow .8s ease;
 }
-
-.flame-card:not(.empty) {
-  border-color: color-mix(in srgb, var(--flame-primary, #ff9e44) 35%, transparent);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--flame-primary, #ff9e44) 12%, transparent), rgba(255, 255, 255, 0.035));
-}
-
-.flame-card p {
-  margin-bottom: 0;
-  font-size: 0.84rem;
-}
-
-.flame-sigil {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  aspect-ratio: 1;
-  border-radius: 16px;
-  color: #fff7e6;
-  background: radial-gradient(circle at 40% 35%, rgba(255, 255, 255, 0.5), transparent 22%), linear-gradient(145deg, var(--flame-primary, #5c536c), var(--flame-secondary, #2c2636));
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--flame-primary, #000) 22%, transparent);
-  font-size: 1.35rem;
+.motion-orb.active { background: radial-gradient(circle at 42% 34%, rgb(var(--fire-light-rgb)), rgb(var(--fire-rgb)) 60%); box-shadow: 0 0 0 1px #000, 0 0 0 7px rgba(var(--fire-rgb), .13), 0 0 22px rgba(var(--fire-rgb), .6); }
+.motion-orb.bump { box-shadow: 0 0 0 1px #000, 0 0 0 16px rgba(var(--fire-rgb), .22), 0 0 40px rgb(var(--fire-rgb)); transition-duration: .05s; }
+/* 開著的時候，按鈕退到一旁 */
+.motion-card.on { grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
+.motion-card.on .motion-button {
+  width: auto; min-height: 44px; padding: 0 0 0 10px;
+  border: 0; background: none; box-shadow: none; text-shadow: none;
+  color: var(--ash); font: 400 .88rem/1 var(--sans); letter-spacing: 0; text-indent: 0;
 }
 
 .role-selector {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  position: relative;
+  display: grid; grid-template-columns: 1fr 1fr;
+  margin-top: 20px; padding: 4px;
+  border-radius: 10px;
+  background: #080607;
+  box-shadow: inset 0 2px 6px #000, 0 1px 0 rgba(255, 240, 225, .09);
 }
-
 .role-button {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 10px;
-  min-height: 92px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  text-align: left;
-  background: rgba(255, 255, 255, 0.045);
+  position: relative;
+  min-height: 56px; padding: 7px 6px;
+  border: 0; border-radius: 7px;
+  background: none;
+  color: var(--ash);
+  line-height: 1.4;
+  transition: color .6s var(--cool), background .6s ease, box-shadow .6s ease;
 }
-
-.role-button > span {
-  grid-row: 1 / 3;
-  font-size: 1.5rem;
-}
-
-.role-button strong,
-.role-button small {
-  align-self: end;
-}
-
-.role-button small {
-  align-self: start;
-  color: var(--muted);
-}
-
+.role-button strong { display: block; font: 600 1rem/1.45 var(--serif); letter-spacing: .08em; }
+.role-button small { display: block; font-size: .74rem; color: var(--ash-dim); }
 .role-button.active {
-  border-color: rgba(255, 191, 101, 0.45);
-  background: rgba(255, 153, 66, 0.12);
-  box-shadow: inset 0 0 24px rgba(255, 124, 51, 0.05);
+  color: var(--bone);
+  background: radial-gradient(80% 90% at 50% 128%, rgba(var(--fire-rgb), .62), transparent), linear-gradient(180deg, #352d30, #211b1d);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 1px #000, 0 2px 6px #000;
 }
+.role-button.active small { color: var(--ash); }
 
-.motion-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-top: 15px;
-  padding: 15px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: rgba(0, 0, 0, 0.15);
+.transfer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.transfer-actions .airdrop-flame-button { grid-column: 1 / -1; }
+.transfer-actions .i { width: 20px; height: 20px; color: rgb(var(--fire-rgb)); }
+.airdrop-safe-note { display: grid; gap: 2px; color: var(--ash); font-size: .88rem; line-height: 1.75; }
+.airdrop-safe-note strong { color: var(--bone); font-weight: 600; }
+.sensitivity-row { display: grid; grid-template-columns: auto 1fr 1.6em; align-items: center; gap: 14px; font-size: .92rem; }
+.sensitivity-row output { text-align: right; font-variant-numeric: tabular-nums; }
+.more-body .sensitivity-note { margin-top: -8px; font-size: .84rem; }
+input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: none; }
+input[type='range']::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: #050304; box-shadow: inset 0 1px 3px #000, 0 1px 0 rgba(255, 240, 225, .13); }
+input[type='range']::-moz-range-track { height: 6px; border-radius: 3px; background: #050304; box-shadow: inset 0 1px 3px #000, 0 1px 0 rgba(255, 240, 225, .13); }
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 26px; height: 26px; margin-top: -10px; border-radius: 50%;
+  background: radial-gradient(circle, rgb(var(--fire-light-rgb)) 14%, rgba(var(--fire-rgb), .8) 24%, transparent 40%), linear-gradient(180deg, #4a4043, #201a1c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 0 0 1px #000, 0 3px 8px #000;
 }
+input[type='range']::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: radial-gradient(circle, rgb(var(--fire-light-rgb)) 14%, rgba(var(--fire-rgb), .8) 24%, transparent 40%), linear-gradient(180deg, #4a4043, #201a1c); box-shadow: 0 0 0 1px #000, 0 3px 8px #000; }
 
-.motion-visual {
-  display: flex;
-  align-items: center;
-  gap: 13px;
+/* ---------- 旅人 ---------- */
+.people-list { margin-top: 4px; }
+.person-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; padding: 8px 0; }
+.person-row + .person-row { border-top: 1px solid rgba(255, 238, 220, .07); }
+.person-main { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.person-main strong { display: block; font-weight: 600; font-size: .98rem; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-main div { min-width: 0; }
+.person-row small { color: var(--ash); font-size: .84rem; line-height: 1.5; white-space: nowrap; }
+.person-main small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.person-avatar { display: grid; place-items: center; width: 32px; height: 32px; color: var(--ash-dim); }
+.person-avatar .i { width: 26px; height: 26px; }
+.person-avatar[data-lit] { color: var(--flame, rgb(var(--fire-rgb))); filter: drop-shadow(0 0 7px var(--flame, rgb(var(--fire-rgb)))); }
+.leave-button { margin: 10px 0 0 -12px; }
+
+/* ---------- 對話框：從下方拉起的鐵板 ---------- */
+dialog {
+  width: min(100%, 520px); max-width: none;
+  max-height: 88vh; max-height: 88dvh;
+  margin: auto auto 0;
+  padding: 26px 22px calc(26px + env(safe-area-inset-bottom));
+  border: 0; border-radius: 16px 16px 0 0;
+  color: var(--bone);
+  background: url('/grain.png') 0 0 / 72px 72px, linear-gradient(180deg, #252022, #161213 180px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 -30px 80px #000;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-
-.motion-visual p {
-  margin: 3px 0 0;
-  font-size: 0.77rem;
-  line-height: 1.45;
-}
-
-.motion-orb {
-  flex: 0 0 auto;
-  width: 44px;
-  aspect-ratio: 1;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 50%;
-  background: radial-gradient(circle, #7e738d 0 18%, #322a40 20% 52%, #18131f 54%);
-  transition: transform 100ms ease, box-shadow 160ms ease, background 160ms ease;
-}
-
-.motion-orb.active {
-  background: radial-gradient(circle, #fff3c8 0 16%, #ffae50 18% 44%, #5c251d 48% 60%, #18131f 62%);
-  box-shadow: 0 0 28px rgba(255, 153, 66, 0.42);
-}
-
-.motion-orb.bump {
-  transform: scale(1.35);
-  box-shadow: 0 0 50px rgba(255, 225, 162, 0.8);
-}
-
-.motion-button {
-  flex: 0 0 auto;
-  min-height: 42px;
-  padding: 0 12px;
-  font-size: 0.8rem;
-}
-
-.sensitivity-row {
-  display: grid;
-  grid-template-columns: auto 1fr 26px;
-  align-items: center;
-  gap: 12px;
-  margin: 16px 2px 0;
-}
-
-input[type="range"] {
-  width: 100%;
-  accent-color: var(--warm);
-}
-
-.sensitivity-row output {
-  color: var(--accent);
-  font-weight: 800;
-  text-align: right;
-}
-
-.transfer-actions {
-  margin-top: 16px;
-}
-
-.transfer-status {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 16px;
-  padding: 15px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.045);
-}
-
-.transfer-status .status-icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.07);
-  font-size: 1.2rem;
-}
-
-.transfer-status strong {
-  display: block;
-}
-
-.transfer-status p {
-  margin: 3px 0 0;
-  font-size: 0.82rem;
-  line-height: 1.5;
-}
-
-.transfer-status.searching {
-  background: rgba(255, 165, 74, 0.08);
-}
-
-.transfer-status.success {
-  background: rgba(81, 219, 145, 0.1);
-}
-
-.transfer-status.success .status-icon {
-  color: #c8ffe0;
-  background: rgba(81, 219, 145, 0.18);
-}
-
-.people-list-wrap {
-  margin-top: 18px;
-}
-
-.people-list {
-  display: grid;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.person-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.035);
-}
-
-.person-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.person-avatar {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.person-row small {
-  color: var(--muted);
-}
-
-.help-dialog {
-  width: min(560px, calc(100% - 28px));
-  border: 1px solid var(--line);
-  border-radius: 26px;
-  padding: 25px;
-  color: var(--text);
-  background: #171020;
-  box-shadow: var(--shadow);
-}
-
-.help-dialog::backdrop {
-  background: rgba(3, 2, 7, 0.75);
-  backdrop-filter: blur(8px);
-}
-
-.help-dialog ol {
-  display: grid;
-  gap: 12px;
-  padding-left: 1.25rem;
-  color: #e7deef;
-  line-height: 1.6;
-}
-
-.dialog-note {
-  margin-bottom: 0;
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(255, 179, 98, 0.08);
-  font-size: 0.85rem;
-}
-
+dialog::backdrop { background: rgba(5, 3, 4, .72); }
+dialog[open] { animation: sheet-in .42s var(--cool); }
+dialog[open]::backdrop { animation: fade-in .3s ease; }
+@media (min-width: 620px) { dialog { margin: auto; border-radius: 16px; padding: 28px 30px; } }
+dialog h2 { padding-right: 48px; font-size: 1.44rem; letter-spacing: .12em; line-height: 1.5; }
 .dialog-close {
-  position: absolute;
-  top: 13px;
-  right: 13px;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  aspect-ratio: 1;
-  border: 0;
+  position: absolute; top: 16px; right: 12px;
+  display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: none; color: var(--ash);
+}
+.help-dialog ol { margin: 14px 0 0; padding: 0; list-style: none; counter-reset: step; }
+.help-dialog li { position: relative; padding: 9px 0 9px 38px; line-height: 1.8; color: #d9cdc0; font-size: .96rem; counter-increment: step; }
+.help-dialog li::before { content: counter(step, cjk-ideographic); position: absolute; left: 4px; top: 8px; font: 600 1.12rem/1.65 var(--serif); color: rgb(var(--fire-rgb)); }
+.dialog-note { margin-top: 14px; color: var(--ash); font-size: .88rem; line-height: 1.8; }
+
+.icon-preview { display: flex; align-items: center; gap: 18px; margin: 18px 0; }
+.icon-preview img { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 0 0 1px #000, 0 16px 34px -10px #000, 0 0 30px -6px rgba(var(--fire-rgb), .5); }
+.icon-preview strong { display: block; font: 600 1.16rem/1.6 var(--serif); letter-spacing: .08em; }
+.icon-preview small { display: block; color: var(--ash); font-size: .88rem; line-height: 1.7; }
+.icon-apply { display: grid; gap: 16px; }
+.icon-apply p { color: #d9cdc0; font-size: .93rem; line-height: 1.85; }
+.icon-apply .button-row { display: grid; gap: 10px; }
+
+/* ---------- 火譜 ---------- */
+.codex-count { margin-top: 2px; color: var(--ash); font-size: .92rem; }
+.codex-count b { color: rgb(var(--fire-light-rgb)); font: 600 1.1rem/1 var(--serif); }
+.codex-group { margin-top: 22px; }
+.codex-group h3 { display: flex; align-items: center; gap: 12px; font-size: .98rem; letter-spacing: .2em; color: var(--ash); }
+.codex-group h3::after { content: ''; flex: 1; height: 2px; background: linear-gradient(#000, #000) 0 0 / 100% 1px no-repeat, linear-gradient(rgba(255, 238, 220, .11), rgba(255, 238, 220, .11)) 0 100% / 100% 1px no-repeat; }
+.codex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px 6px; margin: 12px -4px 0; }
+.codex-cell { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 6px 0 4px; border: 0; border-radius: 12px; background: none; text-align: center; }
+.codex-fire {
+  position: relative;
+  display: block;
+  width: 88px; height: 88px; margin: 0 auto;
   border-radius: 50%;
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.08);
-  cursor: pointer;
-  font-size: 1.3rem;
+  background: #0b090a url('/codex-fires.webp') no-repeat;
+  background-size: 700% 300%;
+  background-position: calc(var(--col) * 100% / 6) calc(var(--row) * 100% / 2);
+  box-shadow: 0 0 0 1px #000, 0 0 0 4px #2a2427, 0 0 0 5px #000, inset 0 0 0 1px rgba(255, 240, 225, .05);
 }
+.codex-cell strong { display: block; margin-top: 11px; font: 600 .92rem/1.45 var(--serif); letter-spacing: .05em; color: var(--bone); }
+.codex-cell small { display: block; font-size: .74rem; line-height: 1.5; color: var(--ash); }
+.codex-cell[data-known='false'] .codex-fire { filter: grayscale(1) brightness(.3) contrast(.85); }
+.codex-cell[data-known='false'] strong { color: var(--ash-dim); }
+.codex-cell[data-now] .codex-fire { box-shadow: 0 0 0 1px #000, 0 0 0 4px rgb(var(--cell-rgb)), 0 0 0 5px #000, 0 0 24px rgba(var(--cell-rgb), .7); }
+.codex-detail { text-align: center; }
+.codex-detail .codex-fire { width: 176px; height: 176px; margin: 12px auto 0; box-shadow: 0 0 0 1px #000, 0 0 0 9px #2c2528, 0 0 0 10px #000, 0 0 70px -8px rgba(var(--cell-rgb), .6); }
+.codex-detail h2 { margin-top: 26px; padding: 0; font-size: 1.7rem; }
+.codex-detail .rank { margin-top: 2px; color: rgb(var(--cell-rgb)); font: 600 .95rem/1.6 var(--serif); letter-spacing: .2em; text-indent: .2em; }
+.codex-detail .meaning { max-width: 23em; margin: 12px auto 0; color: #d6cabd; font-size: .95rem; line-height: 1.95; text-align: left; }
+.codex-facts { display: grid; gap: 12px; margin: 20px 0 0; text-align: left; font-size: .92rem; }
+.codex-facts div { display: grid; grid-template-columns: 5.6em 1fr; gap: 10px; }
+.codex-facts dt { color: var(--ash); }
+.codex-facts dd { margin: 0; line-height: 1.75; }
+.codex-variants { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.codex-variants span[data-known='false'] { color: var(--ash-dim); }
+.codex-back { position: absolute; left: 10px; top: 16px; min-height: 44px; margin: 0; }
 
+/* ---------- 提示 ---------- */
 .toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(22px + var(--safe-bottom));
-  z-index: 100;
-  width: max-content;
-  max-width: calc(100% - 32px);
-  padding: 11px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  color: #fff;
-  background: rgba(28, 20, 40, 0.94);
-  box-shadow: 0 14px 45px rgba(0, 0, 0, 0.45);
-  opacity: 0;
+  position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 95;
+  width: max-content; max-width: min(88vw, 440px);
+  padding: 12px 18px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #332b2e, #211b1d);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), inset 0 -10px 18px -12px rgba(var(--fire-rgb), .8), 0 0 0 1px #000, 0 16px 40px #000;
+  font-size: .94rem; line-height: 1.6; text-align: center;
+  opacity: 0; transform: translate(-50%, 14px);
   pointer-events: none;
-  transform: translate(-50%, 18px);
-  transition: opacity 180ms ease, transform 180ms ease;
+  transition: opacity .35s ease, transform .5s var(--cool);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.pwa-install-card { position: relative; margin-top: 30px; padding: 24px 0 0; text-align: center; }
+.pwa-install-card::before {
+  content: '';
+  position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background:
+    linear-gradient(90deg, transparent, #000 14% 86%, transparent) 0 0 / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, rgba(255, 238, 220, .13) 14% 86%, transparent) 0 100% / 100% 1px no-repeat;
+}
+.pwa-install-card strong { display: block; font: 600 1.08rem/1.6 var(--serif); letter-spacing: .08em; }
+.pwa-install-card p { max-width: 24em; margin: 4px auto 0; color: var(--ash); font-size: .9rem; line-height: 1.75; }
+.pwa-install-actions { display: flex; justify-content: center; gap: 10px; margin-top: 12px; }
+.pwa-install-actions button { width: auto; min-height: 46px; padding: 0 20px; font-size: 1rem; }
+
+/* ---------- 儀式 ---------- */
+/* 點著一把火：其他東西退進黑暗，只留火環與名字 */
+.app-shell > *, #experiencePanel > *, .flame-card > * { transition: opacity 1.1s ease .3s; }
+body.rite .topbar, body.rite .transfer-panel, body.rite .people-list-wrap, body.rite .pwa-install-card, body.rite .flame-actions, body.rite .flame-lineage { opacity: 0; pointer-events: none; transition: opacity .35s ease; }
+body.rite .flame-card.empty > * { opacity: 0; }
+/* 火在兩支手機之間：只剩火環和一句話 */
+body.passing .app-shell > :not(.hearth), body.passing .immersive-toggle, body.passing .immersive-caption { opacity: 0 !important; pointer-events: none; transition: opacity .3s ease; }
+/* 剛熄滅：先讓煙走完 */
+body.cooling .flame-card > *, body.cooling .ignition-text { opacity: 0; transition: opacity .3s ease; }
+
+/* 名字像剛從火裡夾出來：白熱 → 火的顏色 → 骨白 */
+.flame-card.naming #flameName { animation: name-cool var(--name-time, 1.5s) var(--name-wait, .25s) both cubic-bezier(.2, .55, .3, 1); }
+.flame-card.naming .flame-tags { animation: surface .9s calc(var(--name-wait, .25s) + .5s) both ease-out; }
+.flame-card.naming #flameDescription, .flame-card.naming .flame-variant-note { animation: surface 1.1s calc(var(--name-wait, .25s) + .8s) both ease-out; }
+@keyframes name-cool {
+  0% { opacity: 0; color: #fffdf6; letter-spacing: .5em; text-shadow: 0 0 6px #fff3cf, 0 0 40px rgb(var(--fire-rgb)); filter: blur(7px); }
+  26% { opacity: 1; color: #fffbea; text-shadow: 0 0 5px #ffeebf, 0 0 30px rgb(var(--fire-rgb)), 0 0 70px rgb(var(--fire-rgb)); filter: blur(0); }
+  62% { color: rgb(var(--fire-light-rgb)); text-shadow: 0 0 26px rgba(var(--fire-rgb), .9); }
+  100% { color: var(--bone); text-shadow: 0 0 34px rgba(var(--fire-rgb), .5), 0 1px 0 rgba(0, 0, 0, .8); filter: none; }
+}
+@keyframes surface { from { opacity: 0; } to { opacity: 1; } }
+/* 第一次遇見的火：烙一行字 */
+.rite-first {
+  /* 蓋在暫時退場的按鈕列上，不推擠版面 */
+  position: absolute; left: 0; right: 0; bottom: 12px;
+  font: 600 1.02rem/1.6 var(--serif); letter-spacing: .16em; text-indent: .16em;
+  color: rgb(var(--fire-light-rgb));
+  opacity: 0; pointer-events: none;
+}
+body.rite .flame-card.naming.first .rite-first { animation: surface 1.2s 2.1s both ease-out; }
+
+/* 傳火、接火、融合：火從環裡走，字在火下面 */
+.rite-caption {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 72;
+  /* 從火環下緣開始（--below 由 fire-rite.js 量），不蓋住火 */
+  top: max(var(--below, 48vh), 34vh);
+  display: grid; align-content: start; justify-items: center; gap: 6px;
+  padding: clamp(18px, 4.5vh, 52px) 26px calc(24px + env(safe-area-inset-bottom));
   text-align: center;
-  font-size: 0.86rem;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .5s ease, visibility 0s .5s;
 }
+.rite-caption.show { opacity: 1; visibility: visible; transition: opacity .3s ease; }
+.rite-caption strong { font: 600 clamp(1.7rem, 8.6vw, 2.3rem)/1.45 var(--serif); letter-spacing: .1em; text-indent: .1em; text-wrap: balance; }
+.rite-caption.show strong { animation: name-cool 1.7s .2s both cubic-bezier(.2, .55, .3, 1); }
+.rite-caption span { color: #cfc3b6; font-size: .98rem; line-height: 1.7; text-wrap: balance; }
+.rite-caption small { margin-top: 4px; color: rgb(var(--fire-light-rgb)); font: 600 1rem/1.7 var(--serif); letter-spacing: .12em; }
+.rite-caption.show span, .rite-caption.show small { animation: surface 1s .8s both ease-out; }
 
-.toast.show {
-  opacity: 1;
-  transform: translate(-50%, 0);
+/* ---------- 沉浸 ---------- */
+.immersive-toggle {
+  position: absolute; right: -8px; bottom: -2px; z-index: 6;
+  display: grid; place-items: center;
+  width: 46px; height: 46px; padding: 0;
+  border: 0; border-radius: 50%;
+  background: none; color: var(--ash);
 }
-
-@keyframes slow-spin {
-  to { transform: rotate(360deg); }
+.immersive-toggle .i { width: 20px; height: 20px; }
+.immersive-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+body[data-stage='join'] .immersive-toggle { display: none; }
+.immersive-overlay { position: fixed; inset: 0; z-index: 70; pointer-events: none; opacity: 0; transition: opacity .8s ease; }
+body.immersive .immersive-overlay { opacity: 1; }
+.immersive-exit {
+  position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 14px; pointer-events: none;
+  display: grid; place-items: center;
+  width: 48px; height: 48px; padding: 0; border-radius: 50%; border: 0;
+  background: rgba(8, 5, 6, .5); color: var(--bone);
+  transition: opacity .6s ease;
 }
-
-@keyframes ripple {
-  from { opacity: 0.9; transform: scale(0.45); }
-  to { opacity: 0; transform: scale(1.35); }
+body.immersive .immersive-exit { pointer-events: auto; }
+.immersive-caption {
+  position: absolute; left: 24px; right: 24px; bottom: calc(34px + env(safe-area-inset-bottom));
+  text-align: center; transition: opacity 1.2s ease;
+  text-shadow: 0 2px 18px #000;
 }
-
-@media (max-width: 560px) {
-  .app-shell {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  .join-panel,
-  .ignition-panel,
-  .transfer-panel {
-    padding: 18px 15px;
-  }
-
-  .room-strip {
-    align-items: flex-start;
-  }
-
-  .room-actions {
-    justify-content: flex-end;
-  }
-
-  .badge {
-    display: none;
-  }
-
-  .ignition-stage {
-    min-height: 330px;
-  }
-
-  .role-selector {
-    grid-template-columns: 1fr;
-  }
-
-  .motion-card {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .motion-button {
-    width: 100%;
-  }
-
-  .flame-card {
-    grid-template-columns: 48px 1fr;
-  }
-
-  .flame-card .small-button {
-    grid-column: 1 / -1;
-  }
+.immersive-caption strong { display: block; font: 600 1.7rem/1.5 var(--serif); letter-spacing: .16em; text-indent: .16em; }
+.immersive-caption p { margin: .5rem auto 0; max-width: 24em; font-size: .93rem; line-height: 1.85; color: #cfc3b6; text-wrap: balance; }
+.immersive-caption small { display: block; margin-top: .8rem; font-size: .82rem; color: var(--ash); }
+body.immersive.immersive-quiet .immersive-exit { opacity: 0; pointer-events: none; }
+body.immersive.immersive-quiet .immersive-caption { opacity: 0; }
+body.immersive { overflow: hidden; }
+body.immersive .app-shell > :not(.hearth), body.immersive .immersive-toggle { visibility: hidden; opacity: 0; }
+body.immersive .app-shell, body.immersive .hearth { transform: none; }
+body.immersive { --ring: min(90vw, 58vh, 520px); --ring: min(90vw, 58svh, 520px); }
+body.immersive #ignitionStage {
+  position: fixed; inset: 0; z-index: 50; margin: 0; height: auto;
+  display: grid; place-items: center; padding-bottom: 12vh;
+  animation: immersive-in 1s ease both;
 }
+@keyframes immersive-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+@keyframes turn { to { transform: rotate(360deg); } }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(44px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-  }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
 }
-
-
-/* Ensure the animated flame stays visible inside the orb. */
-.ignition-button.lit .ignition-core {
-  opacity: 0.72;
-}
-
-.ignition-button:not(.lit) + .tap-ripples {
-  z-index: 5;
-}
+.codex-seal { display: inline-block; width: 84px; height: 84px; color: rgb(var(--cell-rgb)); }
+.codex-seal svg { width: 100%; height: 100%; display: block; }

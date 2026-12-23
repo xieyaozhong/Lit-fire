@@ -383,7 +383,33 @@
 
   // ---------- 跟畫面同步的聲音 ----------
   const lastCue = {};
+  /** 儀式的聲音：凝火、按住熄滅、熄滅、新火入譜。不需要有火在燒。 */
+  function riteCue(name, detail) {
+    if (!ready() || document.hidden) return true;
+    if (name === 'gather') {
+      // 吸一口氣：風聲由低往高收緊，底下一道慢慢升起的低鳴
+      const seconds = Math.max(0.3, detail.seconds || 0.7);
+      noise({ dur: seconds, gain: 0.17, attack: seconds * 0.85, type: 'bandpass', freq: 220, freqEnd: 1700, q: 1.1, release: seconds + 0.18 });
+      tone({ freq: 49, freqEnd: 82, dur: seconds, gain: 0.16, attack: seconds * 0.8 });
+    } else if (name === 'smother') {
+      noise({ dur: 1.1, gain: 0.07, attack: 0.5, type: 'highpass', freq: 2600, freqEnd: 1300, q: 0.5, release: 1.3 });
+    } else if (name === 'quench') {
+      // 滅了：一口白煙，和鐵冷掉的一聲悶響
+      noise({ dur: 1.5, gain: 0.2, attack: 0.01, type: 'lowpass', freq: 5200, freqEnd: 420, q: 0.5, release: 1.4 });
+      tone({ freq: 92, freqEnd: 44, dur: 0.5, gain: 0.2, attack: 0.004 });
+    } else if (name === 'seal') {
+      // 蓋印：一聲沉鼓，鐵環餘音
+      tone({ freq: 104, freqEnd: 38, dur: 0.62, gain: 0.36, attack: 0.003 });
+      noise({ dur: 0.05, gain: 0.12, attack: 0.001, type: 'lowpass', freq: 900, q: 0.6, release: 0.06 });
+      [415, 622, 1109].forEach((freq, i) => tone({ freq, dur: 2.4 - i * 0.5, gain: 0.035 / (1 + i * 0.6), attack: 0.004 }));
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   function cue(name, detail = {}) {
+    if (riteCue(name, detail)) return;
     if (!ready() || !ambient || document.hidden) return;
     const now = performance.now();
     if (now - (lastCue[name] || 0) < 120) return;
@@ -503,8 +529,8 @@
   }).observe(button, { attributes: true, attributeFilter: ['class', 'data-flame-type'] });
 
   // ---------- 喇叭按鈕 ----------
-  const ICON_ON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
-  const ICON_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9h4l5-4v14l-5-4H4z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9l6 6M22 9l-6 6"/></svg>';
+  const ICON_ON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.4 9.4h3.4l4.6-3.8v12.8l-4.6-3.8H4.4zM15.6 9.2a4.2 4.2 0 0 1 0 5.6M18.2 6.6a7.8 7.8 0 0 1 0 10.8"/></svg>';
+  const ICON_OFF = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.4 9.4h3.4l4.6-3.8v12.8l-4.6-3.8H4.4zM16 9.6l4.8 4.8M20.8 9.6 16 14.4"/></svg>';
   const soundButton = document.createElement('button');
   soundButton.type = 'button';
   soundButton.id = 'soundButton';
@@ -516,19 +542,6 @@
     soundButton.setAttribute('aria-pressed', String(enabled));
     soundButton.classList.toggle('muted', !enabled);
   };
-  const style = document.createElement('style');
-  // 右上角多了喇叭按鈕：窄螢幕時「換圖示」只留火焰圖示（仍有 aria-label），讓四顆按鈕排成一列、不換行
-  style.textContent = `
-    .sound-button{display:inline-flex;align-items:center;justify-content:center}
-    .sound-button.muted{opacity:.55}
-    .icon-picker-button span{white-space:nowrap}
-    @media (max-width:440px){
-      .topbar-actions{gap:6px}
-      .icon-picker-button{padding:4px}
-      .icon-picker-button span{display:none}
-    }
-  `;
-  document.head.appendChild(style);
   paint();
   soundButton.addEventListener('click', () => {
     enabled = !enabled;

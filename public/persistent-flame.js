@@ -1,274 +1,286 @@
 'use strict';
 
+// 火環裡的畫布：把火畫進環裡，並讓火光照在鐵環上。
+//
+//   火由 fluid-fire.js（流體引擎）來燒；不支援 WebGL2、或真的跑不動的裝置，退回 themed-fire.js 的畫法。
+//   沒有火的時候畫一盆暗紅的炭；敲擊、凝火、熄滅時的樣子，由 fire-ring.js 與 fire-rite.js 透過 firePassHearth 控制。
+//   手機傾斜時火仍然往上燒；手指劃過火，火會被撥開。
+//   畫質會跟著每一格花的時間自動調整；環不在畫面上、或切到背景時就停下來。
 (() => {
   const button = document.getElementById('ignitionButton');
-  if (!button) return;
+  const stage = document.getElementById('ignitionStage');
+  if (!button || !stage) return;
 
   const canvas = document.createElement('canvas');
   canvas.id = 'persistentFlameCanvas';
   canvas.setAttribute('aria-hidden', 'true');
-  Object.assign(canvas.style, {
-    position: 'absolute',
-    inset: '4%',
-    zIndex: '2',
-    width: '92%',
-    height: '92%',
-    borderRadius: '50%',
-    pointerEvents: 'none',
-    mixBlendMode: 'screen'
-  });
   button.appendChild(canvas);
-
-  const style = document.createElement('style');
-  style.textContent = `
-    #ignitionButton[data-flame-type="azure"] .ignition-ring {
-      animation-duration: 4.2s !important;
-      filter: brightness(1.16) saturate(1.18);
-    }
-
-    #ignitionButton[data-flame-type="azure"] .ignition-core {
-      animation: azure-core-pulse .62s ease-in-out infinite !important;
-    }
-
-    @keyframes azure-flame-velocity {
-      0%, 100% { transform: scaleY(.98) scaleX(1.01) translateY(1px); filter: brightness(1.04); }
-      32% { transform: scaleY(1.07) scaleX(.97) translateY(-3px); filter: brightness(1.28); }
-      58% { transform: scaleY(.96) scaleX(1.04) translateY(1px); filter: brightness(.98); }
-      78% { transform: scaleY(1.05) scaleX(.98) translateY(-2px); filter: brightness(1.2); }
-    }
-
-    @keyframes azure-core-pulse {
-      0%, 100% { filter: brightness(1.02); }
-      50% { filter: brightness(1.34); }
-    }
-  `;
-  document.head.appendChild(style);
-
   const ctx = canvas.getContext('2d');
-  const particles = [];
-  let cssWidth = 1;
-  let cssHeight = 1;
+  const ringLight = button.querySelector('.ignition-core');
+
+  const frames = window.firePassFrames || { request: window.requestAnimationFrame.bind(window) };
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const isIos = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const fluid = () => window.firePassFluidFire;
+  let forced = '';
+  try {
+    forced = localStorage.getItem('firePassEngine') || ''; // 測試用：fluid 或 classic
+  } catch {
+    forced = '';
+  }
+
+  // 其他模組用來指揮這盆火
+  const hearth = {
+    gather: 0, // 凝火：0–1
+    gain: 1, // 火勢（按住熄滅時往下掉）
+    marks: [], // 火印的角度（弧度，十二點鐘方向起、順時針）
+    engine: '',
+    /** 敲一下炭。 */
+    tap(strength = 1) {
+      flash = Math.min(1, flash + 0.5 * strength);
+      stoke = Math.min(1, stoke + 0.55 * strength);
+      wake = performance.now() + 3000;
+      if (hearth.engine === 'fluid') fluid().tap(strength);
+    },
+    /** 儀式：ignite 點著、arrive 接到、leave 傳出、fuse 交融。 */
+    play(name, detail) {
+      flash = 1;
+      wake = performance.now() + 3000;
+      if (hearth.engine === 'fluid') fluid().event(name, detail);
+    },
+    get fps() { return pace.average ? 1000 / pace.average : 0; },
+    get quality() { return fluid()?.quality ?? 1; }
+  };
+  window.firePassHearth = hearth;
+
+  let flash = 0;
+  let stoke = 0;
+  let wake = 0;
+  let glow = 0;
+
+  // ---------- 尺寸 ----------
+  let size = 1;
   let dpr = 1;
-
   function resize() {
-    const rect = button.getBoundingClientRect();
-    cssWidth = Math.max(1, rect.width * 0.92);
-    cssHeight = Math.max(1, rect.height * 0.92);
+    size = Math.max(40, button.clientWidth * 1.04);
     dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.round(cssWidth * dpr);
-    const height = Math.round(cssHeight * dpr);
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
+    const pixels = Math.round(size * dpr);
+    if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(button);
+  window.addEventListener('resize', resize, { passive: true });
+  resize();
+
+  let onScreen = true;
+  if (typeof IntersectionObserver === 'function') {
+    new IntersectionObserver((entries) => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+    }, { rootMargin: '40px' }).observe(button);
   }
 
+  // ---------- 顏色 ----------
   function parseColor(value, fallback) {
-    const color = String(value || '').trim();
-    const hex = color.match(/^#([0-9a-f]{6})$/i);
-    if (hex) {
-      const n = Number.parseInt(hex[1], 16);
-      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-    }
-    const rgb = color.match(/rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/i);
-    if (rgb) return rgb.slice(1, 4).map(Number);
-    return fallback;
+    const match = String(value || '').trim().match(/^#([0-9a-f]{6})$/i);
+    if (!match) return fallback;
+    const n = Number.parseInt(match[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
-
-  function rgba(rgb, alpha) {
-    return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+  const shades = (primary, secondary) => ({
+    primary, secondary,
+    light: primary.map((value) => Math.min(255, value + 80)),
+    dark: secondary.map((value) => Math.max(0, value - 45))
+  });
+  const EMBER = shades([255, 154, 72], [255, 78, 53]);
+  let colors = EMBER;
+  let pair = null; // 融合火的兩把火
+  let colorsAt = 0;
+  function readColors() {
+    // --flame-* 直接寫在按鈕的 style 上，不必重算整頁的樣式
+    const primary = parseColor(button.style.getPropertyValue('--flame-primary'), null);
+    const secondary = parseColor(button.style.getPropertyValue('--flame-secondary'), null);
+    colors = primary && secondary ? shades(primary, secondary) : EMBER;
   }
-
-  function drawFlame(cx, baseY, width, height, rgb, time, phase, alpha) {
-    const waveA = Math.sin(time * 0.004 + phase) * width * 0.11;
-    const waveB = Math.sin(time * 0.0068 + phase * 1.6) * width * 0.07;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = rgba(rgb, 1);
-    ctx.shadowBlur = 22;
-    ctx.shadowColor = rgba(rgb, 0.9);
-    ctx.beginPath();
-    ctx.moveTo(cx, baseY - height);
-    ctx.bezierCurveTo(
-      cx - width * 0.08 + waveA,
-      baseY - height * 0.72,
-      cx - width * 0.64 + waveB,
-      baseY - height * 0.32,
-      cx - width * 0.45,
-      baseY
-    );
-    ctx.quadraticCurveTo(cx, baseY + height * 0.08, cx + width * 0.45, baseY);
-    ctx.bezierCurveTo(
-      cx + width * 0.64 - waveA,
-      baseY - height * 0.32,
-      cx + width * 0.08 - waveB,
-      baseY - height * 0.7,
-      cx,
-      baseY - height
-    );
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function spawnParticle(cx, cy, radius, colors, speedScale = 1) {
-    if (particles.length > 52) return;
-    const color = colors[Math.floor(Math.random() * colors.length)];
-    particles.push({
-      x: cx + (Math.random() - 0.5) * radius * 0.56,
-      y: cy + radius * 0.38 + Math.random() * 7,
-      vx: (Math.random() - 0.5) * 0.34 * (0.9 + speedScale * 0.45),
-      vy: -(Math.random() * 0.85 + 0.45) * speedScale,
-      life: 1,
-      decay: (Math.random() * 0.012 + 0.008) * (0.86 + speedScale * 0.18),
-      size: Math.random() * 2.7 + 0.8,
-      color,
-      sway: Math.random() * Math.PI * 2,
-      speedScale
-    });
-  }
-
-  function clear() {
-    particles.length = 0;
-    window.firePassThemedFire?.reset();
-    ctx.clearRect(0, 0, cssWidth, cssHeight);
-  }
-
-  function frame(time) {
-    resize();
-    ctx.clearRect(0, 0, cssWidth, cssHeight);
-
-    const lit = button.classList.contains('lit');
-    if (!lit) {
-      particles.length = 0;
-      requestAnimationFrame(frame);
-      return;
-    }
-
-    const isAzure = button.dataset.flameType === 'azure';
-    const speedMultiplier = isAzure ? 2.45 : 1;
-    const animatedTime = time * speedMultiplier;
-
-    const styles = getComputedStyle(button);
-    const primary = parseColor(styles.getPropertyValue('--flame-primary'), [255, 154, 72]);
-    const secondary = parseColor(styles.getPropertyValue('--flame-secondary'), [255, 78, 53]);
-    const light = primary.map((value) => Math.min(255, value + 80));
-    const dark = secondary.map((value) => Math.max(0, value - 45));
-
-    const cx = cssWidth / 2;
-    const cy = cssHeight / 2;
-    const radius = Math.min(cssWidth, cssHeight) * 0.43;
-    const pulse = 1 + Math.sin(animatedTime * 0.0025) * (isAzure ? 0.032 : 0.018);
-
-    const halo = ctx.createRadialGradient(cx, cy, radius * 0.2, cx, cy, radius * 1.16);
-    halo.addColorStop(0, rgba(primary, isAzure ? 0.24 : 0.18));
-    halo.addColorStop(0.52, rgba(secondary, isAzure ? 0.17 : 0.12));
-    halo.addColorStop(1, rgba(dark, 0));
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.14 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 新火焰：火本身用不同的方式燃燒（themed-fire.js），取代一般的火焰形狀。
-    const themed = window.firePassThemedFire;
-    const flameType = button.dataset.flameType;
-    if (themed && themed.has(flameType)) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.96, 0, Math.PI * 2);
-      ctx.clip();
-      themed.draw(flameType, ctx, {
-        cx,
-        cy,
-        radius,
-        baseY: cy + radius * 0.6,
-        time,
-        variant: button.dataset.flameVariant || '',
-        colors: { primary, secondary, light, dark }
+  window.addEventListener('firepass:flame', (event) => {
+    const materials = event.detail?.flame?.fusion?.materials;
+    pair = null;
+    if (Array.isArray(materials) && materials.length === 2) {
+      const [a, b] = materials.map((item) => {
+        const primary = parseColor(item?.colors?.[1] || item?.colors?.[0], null);
+        const secondary = parseColor(item?.colors?.[2] || item?.colors?.[1], null);
+        return primary && secondary ? shades(primary, secondary) : null;
       });
-      ctx.restore();
-      ctx.save();
-      ctx.lineWidth = Math.max(1.5, radius * 0.025);
-      ctx.strokeStyle = rgba(primary, 0.72);
-      ctx.shadowBlur = 14;
-      ctx.shadowColor = rgba(primary, 0.8);
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * (0.98 + Math.sin(time * 0.0022) * 0.012), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-      particles.length = 0;
-      requestAnimationFrame(frame);
+      if (a && b) pair = [a, b];
+    }
+  });
+
+  // ---------- 傾斜：火往真正的上方燒 ----------
+  const up = [0, 1];
+  let lean = 0;
+  window.addEventListener('devicemotion', (event) => {
+    const g = event.accelerationIncludingGravity;
+    if (!g || g.x == null || g.y == null) return;
+    const sign = isIos ? -1 : 1;
+    const flat = clamp(Math.hypot(g.x, g.y) / 9.8, 0, 1); // 平放在桌上時不傾
+    const angle = clamp(Math.atan2(g.x * sign, Math.max(0.5, g.y * sign)) * flat, -0.8, 0.8);
+    lean += (angle - lean) * 0.18;
+  }, { passive: true });
+
+  // ---------- 手指撥火 ----------
+  let pokes = [];
+  let finger = null;
+  stage.addEventListener('pointermove', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = 1 - (event.clientY - rect.top) / rect.height;
+    const now = performance.now();
+    if (finger && finger.id === event.pointerId && now - finger.at < 120 && now > finger.at) {
+      const dt = Math.max(0.008, (now - finger.at) / 1000);
+      const vx = clamp((x - finger.x) / dt, -3, 3);
+      const vy = clamp((y - finger.y) / dt, -3, 3);
+      if (Math.hypot(vx, vy) > 0.05) pokes.push({ x, y, vx: vx * 0.22, vy: vy * 0.22, r: 0.085 });
+      if (pokes.length > 3) pokes.shift();
+    }
+    finger = { id: event.pointerId, x, y, at: now };
+  }, { passive: true });
+
+  // ---------- 畫質跟著速度調整 ----------
+  const pace = { average: 0, until: 0, trial: null, slow: 0, heldUntil: 0, misses: 0 };
+  function adapt(now, gap) {
+    if (gap > 260) return; // 剛切回來
+    pace.average = pace.average ? pace.average * 0.93 + gap * 0.07 : gap;
+    if (now < pace.until || forced) return;
+    const engine = fluid();
+    if (pace.trial) {
+      // 調低畫質卻沒有變快：是螢幕更新率（例如省電模式的 30 格）的限制，把畫質還回去
+      if (pace.average > pace.trial.before * 0.92) {
+        engine.quality = pace.trial.quality;
+        pace.misses += 1;
+        pace.heldUntil = pace.misses > 1 ? Infinity : now + 45000;
+      }
+      pace.trial = null;
+      pace.until = now + 1500;
       return;
     }
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * 0.96, 0, Math.PI * 2);
-    ctx.clip();
-
-    const baseY = cy + radius * 0.58;
-    const phase = animatedTime * 0.00025;
-    const heightBoost = isAzure ? 1.08 : 1;
-    drawFlame(cx, baseY, radius * 0.72, radius * 1.15 * heightBoost, dark, animatedTime, phase, 0.48);
-    drawFlame(cx + Math.sin(animatedTime * 0.0022) * radius * 0.1, baseY - radius * 0.04, radius * 0.56, radius * 0.94 * heightBoost, secondary, animatedTime, phase + 2.1, 0.78);
-    drawFlame(cx - Math.sin(animatedTime * 0.0031) * radius * 0.075, baseY - radius * 0.08, radius * 0.39, radius * 0.72 * heightBoost, primary, animatedTime, phase + 4.4, 0.93);
-    drawFlame(cx, baseY - radius * 0.13, radius * 0.22, radius * 0.48 * heightBoost, light, animatedTime, phase + 6.2, 0.98);
-
-    const core = ctx.createRadialGradient(cx, cy + radius * 0.2, 0, cx, cy + radius * 0.2, radius * 0.45);
-    core.addColorStop(0, rgba(light, isAzure ? 0.9 : 0.78));
-    core.addColorStop(0.45, rgba(primary, isAzure ? 0.44 : 0.34));
-    core.addColorStop(1, rgba(primary, 0));
-    ctx.fillStyle = core;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + radius * 0.22, radius * 0.34, radius * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.lineWidth = Math.max(1.5, radius * 0.025);
-    ctx.strokeStyle = rgba(primary, isAzure ? 0.9 : 0.72);
-    ctx.shadowBlur = isAzure ? 20 : 14;
-    ctx.shadowColor = rgba(primary, 0.8);
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * (0.98 + Math.sin(animatedTime * 0.0022) * (isAzure ? 0.022 : 0.012)), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    const particleChance = isAzure ? 0.68 : 0.34;
-    if (Math.random() < particleChance) {
-      spawnParticle(cx, cy, radius, [light, primary, secondary], isAzure ? 1.95 : 1);
+    if (pace.average > 22 && engine.quality > 0.45 && now > pace.heldUntil) {
+      pace.trial = { before: pace.average, quality: engine.quality };
+      engine.quality -= 0.2;
+      pace.until = now + 1600;
+    } else if (pace.average < 17.6 && engine.quality < 1 && now > pace.heldUntil) {
+      engine.quality += 0.1;
+      pace.until = now + 5000;
     }
+    // 每秒不到 14 格，而且一直這樣：這支裝置沒有能用的 GPU，改用原本的畫法
+    pace.slow = pace.average > 72 ? pace.slow + gap : 0;
+    if (pace.slow > 4000) {
+      hearth.engine = 'classic';
+      fluid().reset();
+    }
+  }
 
-    for (let index = particles.length - 1; index >= 0; index -= 1) {
-      const particle = particles[index];
-      particle.sway += 0.045 * particle.speedScale;
-      particle.x += particle.vx + Math.sin(particle.sway) * 0.035 * particle.speedScale;
-      particle.y += particle.vy;
-      particle.life -= particle.decay;
-      if (particle.life <= 0) {
-        particles.splice(index, 1);
-        continue;
+  // ---------- 每一格 ----------
+  function noise(t) {
+    return 0.5 * Math.sin(t * 8.3) * Math.sin(t * 3.1 + 1.3) + 0.3 * Math.sin(t * 13.7 + 0.7) + 0.2 * Math.sin(t * 21.3 + 2.1);
+  }
+  function classicCoals(cx, cy, r, t) {
+    const heat = 0.3 + 0.08 * Math.sin(t * 1.3) + 0.5 * Math.max(stoke, hearth.gather);
+    const g = ctx.createRadialGradient(cx, cy + r * 0.92, 0, cx, cy + r * 0.92, r * 0.95);
+    g.addColorStop(0, `rgba(255,150,70,${0.75 * heat})`);
+    g.addColorStop(0.35, `rgba(200,58,24,${0.4 * heat})`);
+    g.addColorStop(1, 'rgba(90,14,10,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  let last = 0;
+  let lastLit = false;
+  function frame(time) {
+    frames.request(frame);
+    if (document.hidden || !onScreen || !hearth.engine) {
+      last = 0;
+      return;
+    }
+    const lit = button.classList.contains('lit');
+    if (lit !== lastLit) {
+      lastLit = lit;
+      wake = time + 5200;
+      colorsAt = 0;
+    }
+    const busy = lit || time < wake || hearth.gather > 0 || stoke > 0.02;
+    const gap = last ? time - last : 0;
+    // 冷的炭不需要每秒 60 格；原本的畫法吃 CPU，維持 30 格
+    if (gap && gap < (busy ? (reduceMotion ? 40 : hearth.engine === 'classic' ? 30 : 7) : 44)) return;
+    last = time;
+    if (gap && busy && !reduceMotion && hearth.engine === 'fluid') adapt(time, gap);
+    const dt = Math.min(0.05, (gap || 16) / 1000);
+    const t = time / 1000;
+
+    if (time - colorsAt > 120) {
+      readColors();
+      colorsAt = time;
+    }
+    flash *= Math.exp(-dt * 5);
+    stoke *= Math.exp(-dt * 2.2);
+    // 照在鐵環上的火光
+    glow += ((lit ? 0.35 + 0.65 * hearth.gain : 0.5 + 0.12 * Math.sin(t * 1.25) + 0.4 * hearth.gather) - glow) * (1 - Math.exp(-dt * (lit ? 3.2 : 1.6)));
+    const flicker = reduceMotion ? 0.9 : 0.86 + 0.14 * noise(t);
+    ringLight.style.opacity = String(clamp(glow * flicker + flash * 0.5 + stoke * 0.12, 0, 1).toFixed(3));
+
+    up[0] = Math.sin(lean);
+    up[1] = Math.cos(lean);
+    const radius = size / 2.6;
+    const cx = size / 2;
+    const cy = size / 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    const env = {
+      cx, cy, radius, baseY: cy + radius * 0.6, width: size, height: size, dpr, time, up,
+      variant: button.dataset.flameVariant || '', pokes
+    };
+    const type = button.dataset.flameType;
+    const engine = fluid();
+    if (hearth.engine === 'fluid' && engine.supported) {
+      if (lit) {
+        const flip = pair && (window.firePassFusionCycle?.phase(time) ?? 0) > 0.5;
+        engine.draw(engine.has(type) ? type : 'spark', ctx, {
+          ...env, gain: hearth.gain, colors: pair ? pair[0] : colors, colorsB: pair ? pair[1] : null, duoFlip: flip
+        });
+      } else {
+        engine.idle(ctx, { ...env, gather: hearth.gather, marks: hearth.marks, stoke });
       }
-      ctx.save();
-      ctx.globalAlpha = particle.life;
-      ctx.fillStyle = rgba(particle.color, 1);
-      ctx.shadowBlur = isAzure ? 14 : 10;
-      ctx.shadowColor = rgba(particle.color, 0.9);
-      ctx.beginPath();
-      ctx.arc(particle.x, particle.y, particle.size * particle.life, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      pokes = [];
+      return;
     }
-
-    requestAnimationFrame(frame);
+    // 原本的畫法（不支援流體引擎，或 WebGL 暫時被系統收走）
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.clip();
+    if (lit && window.firePassThemedFire) {
+      ctx.globalAlpha = 0.3 + 0.7 * hearth.gain;
+      window.firePassThemedFire.draw(window.firePassThemedFire.has(type) ? type : 'spark', ctx, { ...env, colors });
+    } else {
+      classicCoals(cx, cy, radius, t);
+    }
+    ctx.restore();
   }
 
   new MutationObserver(() => {
-    if (!button.classList.contains('lit')) clear();
-  }).observe(button, { attributes: true, attributeFilter: ['class', 'style', 'data-flame-type'] });
+    if (!button.classList.contains('lit')) window.firePassThemedFire?.reset();
+    colorsAt = 0;
+  }).observe(button, { attributes: true, attributeFilter: ['class', 'data-flame-type', 'data-flame-variant'] });
 
-  window.addEventListener('resize', resize, { passive: true });
-  resize();
-  requestAnimationFrame(frame);
+  // 畫面先出來，再準備引擎（編譯著色器要一點時間）；場景用的著色器趁空檔一個一個編
+  window.setTimeout(() => {
+    const engine = fluid();
+    hearth.engine = forced !== 'classic' && engine?.supported ? 'fluid' : 'classic';
+    document.documentElement.dataset.fire = hearth.engine;
+    if (hearth.engine !== 'fluid') return;
+    const idle = window.requestIdleCallback || ((run) => window.setTimeout(run, 300));
+    const warm = () => {
+      if (hearth.engine === 'fluid' && engine.prepare()) window.setTimeout(() => idle(warm), 260);
+    };
+    window.setTimeout(() => idle(warm), 1800);
+  }, 60);
+  frames.request(frame);
 })();

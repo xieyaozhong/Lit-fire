@@ -3,6 +3,8 @@
 (() => {
   const nativeRequestAnimationFrame = window.requestAnimationFrame.bind(window);
   const nativeCancelAnimationFrame = window.cancelAnimationFrame.bind(window);
+  // 其他動畫限制在每秒 30 格（省電），火焰本身用原生的更新率，才會順
+  window.firePassFrames = { request: nativeRequestAnimationFrame, cancel: nativeCancelAnimationFrame };
   const nativeSetInterval = window.setInterval.bind(window);
   const nativeFetch = window.fetch.bind(window);
   const nativeGetContext = HTMLCanvasElement.prototype.getContext;

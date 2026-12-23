@@ -5,7 +5,7 @@
 //              手機傾斜時，遠近的星與餘燼會有前後的景深位移。
 //   點著與熄滅：點著（或接到、融合）的那一刻，一圈光從火裡擴散到整個畫面、迸出一把餘燼；
 //              熄滅時冒出一縷煙，畫面慢慢冷下來。
-//   沉浸模式：點火圈右上角的「沉浸」，只留下黑暗中的一團大火（螢幕不會自動關閉），輕點空白處顯示／隱藏文字。
+//   沉浸模式：火環右下角的「沉浸」，只留下黑暗中的一團大火（螢幕不會自動關閉），輕點空白處顯示／隱藏文字。
 //
 // 只動 transform 與 opacity（不重畫大面積），背景畫布最多 1.5 倍解析度；切到背景就停；偏好減少動態時大幅減量。
 (() => {
@@ -21,80 +21,6 @@
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const mix = (a, b, t) => a.map((channel, i) => channel + (b[i] - channel) * t);
   const rgba = (rgb, alpha) => `rgba(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])},${alpha})`;
-
-  // ---------- 樣式 ----------
-  const style = document.createElement('style');
-  style.textContent = `
-    .fire-light, .night-glow { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 0; will-change: transform, opacity; }
-    .fire-light { border-radius: 50%; opacity: 0; }
-    .night-glow {
-      width: 100vw; height: 100vh;
-      background:
-        radial-gradient(ellipse 80% 45% at 78% -6%, rgba(150, 170, 255, .16), transparent 70%),
-        radial-gradient(ellipse 120% 60% at 50% 115%, rgba(40, 30, 90, .35), transparent 70%);
-      transition: opacity 1.8s ease;
-    }
-    .ember-layer { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 55; }
-    .fire-bloom { position: fixed; left: 0; top: 0; border-radius: 50%; pointer-events: none; z-index: 60; opacity: 0; will-change: transform, opacity; }
-    .room-strip { background: linear-gradient(180deg, rgba(33, 23, 51, .97), rgba(20, 15, 32, .97)); }
-    .ignition-panel { transition: border-color 1.2s ease, box-shadow 1.2s ease; }
-    html.fire-lit .ignition-panel {
-      background: linear-gradient(180deg, rgba(35, 25, 54, .66), rgba(17, 13, 28, .74));
-      border-color: rgba(var(--fire-rgb), .22);
-      box-shadow: var(--shadow), 0 -1px 0 0 rgba(var(--fire-rgb), .18) inset, 0 30px 90px -40px rgba(var(--fire-rgb), .55);
-    }
-    html.fire-lit .panel:not(.ignition-panel) { box-shadow: var(--shadow), 0 0 0 1px rgba(var(--fire-rgb), .07) inset; }
-
-    .immersive-toggle {
-      position: absolute; top: 8px; right: 14px; z-index: 6;
-      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 7px 10px;
-      border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px;
-      background: rgba(20, 14, 32, .55); color: rgba(255, 244, 228, .86);
-      font-size: .82rem; font-weight: 700; letter-spacing: .06em;
-      -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-    }
-    .immersive-toggle svg { width: 15px; height: 15px; }
-
-    .immersive-overlay { position: fixed; inset: 0; z-index: 70; pointer-events: none; opacity: 0; transition: opacity .8s ease; }
-    body.immersive .immersive-overlay { opacity: 1; }
-    .immersive-exit {
-      position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 16px; pointer-events: auto;
-      width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .16);
-      background: rgba(12, 8, 20, .5); color: #fff4e4; font-size: 1.25rem; line-height: 1;
-      transition: opacity .6s ease;
-    }
-    .immersive-caption {
-      position: absolute; left: 24px; right: 24px; bottom: calc(34px + env(safe-area-inset-bottom));
-      text-align: center; color: #fff6ea; transition: opacity 1.2s ease;
-      text-shadow: 0 2px 18px rgba(0, 0, 0, .7);
-    }
-    .immersive-caption strong { display: block; font-size: 1.5rem; letter-spacing: .14em; }
-    .immersive-caption p { margin: .5rem auto 0; max-width: 30em; font-size: .92rem; line-height: 1.7; color: rgba(255, 240, 225, .78); }
-    .immersive-caption small { display: block; margin-top: .8rem; font-size: .78rem; letter-spacing: .08em; color: rgba(255, 230, 200, .55); }
-    body.immersive.immersive-quiet .immersive-exit { opacity: 0; pointer-events: none; }
-    body.immersive.immersive-quiet .immersive-caption { opacity: .0; }
-
-    body.immersive { overflow: hidden; }
-    body.immersive .app-shell > :not(#experiencePanel),
-    body.immersive #experiencePanel > :not(.ignition-panel),
-    body.immersive .ignition-panel > :not(#ignitionStage),
-    body.immersive .pwa-install-card,
-    body.immersive .immersive-toggle { visibility: hidden; opacity: 0; }
-    body.immersive .app-shell, body.immersive #experiencePanel, body.immersive .ignition-panel {
-      transform: none !important; filter: none !important; animation: none !important;
-      -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
-    }
-    body.immersive .ignition-panel { background: transparent; border-color: transparent; box-shadow: none; transition: none; }
-    body.immersive #ignitionStage {
-      position: fixed; inset: 0; z-index: 50; margin: 0; min-height: 100vh; min-height: 100dvh;
-      display: grid; place-items: center; animation: immersive-in 1s ease both;
-    }
-    body.immersive #ignitionStage::before { width: min(150vw, 760px); }
-    body.immersive .ignition-button { width: min(84vw, 58vh, 480px); width: min(84vw, 58dvh, 480px); }
-    @keyframes immersive-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
-    @media (prefers-reduced-motion: reduce) { body.immersive #ignitionStage { animation: none; } }
-  `;
-  document.head.appendChild(style);
 
   // ---------- 光的圖層 ----------
   const nightGlow = document.createElement('div');
@@ -139,9 +65,14 @@
     colorKey = key;
     colors = { light: mix(primary, [255, 255, 255], 0.6), primary, secondary };
     // 火光：中心是火的亮色，往外漸漸變成火的深色，最後融進夜色
-    fireLight.style.background = `radial-gradient(closest-side, ${rgba(colors.light, 0.46)}, ${rgba(primary, 0.32)} 16%, ${rgba(secondary, 0.16)} 38%, ${rgba(secondary, 0.06)} 64%, transparent)`;
+    fireLight.style.background = `radial-gradient(closest-side, ${rgba(colors.light, 0.42)}, ${rgba(primary, 0.27)} 13%, ${rgba(secondary, 0.14)} 32%, ${rgba(secondary, 0.05)} 58%, transparent)`;
     bloom.style.background = `radial-gradient(closest-side, ${rgba(colors.light, 0.75)}, ${rgba(primary, 0.4)} 26%, ${rgba(secondary, 0.14)} 55%, transparent)`;
-    document.documentElement.style.setProperty('--fire-rgb', primary.map(Math.round).join(','));
+    // 整個介面的刻痕、按鈕、文字亮部都用這兩個顏色。太暗的火（例如黯火）提亮一點，字才看得清楚
+    const bright = Math.max(...primary);
+    const ink = bright < 200 ? mix(primary, [255, 255, 255], (200 - bright) / 320) : primary;
+    const root = document.documentElement.style;
+    root.setProperty('--fire-rgb', ink.map(Math.round).join(', '));
+    root.setProperty('--fire-light-rgb', mix(ink, [255, 250, 240], 0.55).map(Math.round).join(', '));
     emberSprites.clear();
   }
 
@@ -252,7 +183,25 @@
     const fire = flameRect();
     for (let i = 0; i < Math.round(34 * strength); i += 1) spawnEmber(fire, { burst: true });
   }
+  /** 傳火：一道餘燼從環裡往上飛出螢幕（out），或從螢幕上緣落進環裡（in）。 */
+  function stream(direction) {
+    if (reduceMotion) return;
+    readColors();
+    const fire = flameRect();
+    const root = fire.cy + fire.size * 0.2;
+    const top = -40;
+    for (let i = 0; i < 64; i += 1) {
+      const wait = (i / 64) * 0.55;
+      const life = rand(0.62, 0.95);
+      const [from, to] = direction === 'in' ? [top, root] : [root, top];
+      embers.push({
+        x: fire.cx + rand(-0.05, 0.05) * fire.size, y: from, sx: fire.cx + rand(-0.09, 0.09) * fire.size, path: [from, to],
+        vx: 0, vy: 0, age: -wait, life, size: rand(3.4, 8.5), depth: 1, seed: rand(0, TAU), swing: rand(6, 20)
+      });
+    }
+  }
   function playSmoke() {
+    if (window.firePassHearth?.engine === 'fluid') return; // 流體引擎自己會冒煙
     const fire = flameRect();
     const count = reduceMotion ? 4 : 14;
     for (let i = 0; i < count; i += 1) {
@@ -260,22 +209,25 @@
     }
   }
 
+  // 傳火時，光要等火真的落進環裡才散開，由 fire-rite.js 來放
+  let quietUntil = 0;
+  const autoBloom = (strength) => performance.now() >= quietUntil && playBloom(strength);
+
   let wasLit = button.classList.contains('lit');
   let litType = button.dataset.flameType || '';
   new MutationObserver(() => {
     const lit = button.classList.contains('lit');
     const type = button.dataset.flameType || '';
     document.documentElement.classList.toggle('fire-lit', lit);
-    if (lit && !wasLit) setTimeout(() => playBloom(1), 60);
+    if (lit && !wasLit) setTimeout(() => autoBloom(1), 60);
     else if (!lit && wasLit) playSmoke();
-    else if (lit && type && type !== litType) setTimeout(() => playBloom(0.7), 60);
+    else if (lit && type && type !== litType) setTimeout(() => autoBloom(0.7), 60);
     wasLit = lit;
     litType = type;
     setTimeout(readColors, 80);
     setTimeout(readColors, 600);
   }).observe(button, { attributes: true, attributeFilter: ['class', 'data-flame-type', 'data-flame-variant', 'style'] });
   document.documentElement.classList.toggle('fire-lit', wasLit);
-  window.addEventListener('firepass:transfer', () => setTimeout(() => playBloom(0.8), 120));
 
   // ---------- 每一格 ----------
   let glow = wasLit ? 1 : 0;
@@ -354,7 +306,17 @@
         embers.splice(i, 1);
         continue;
       }
+      if (e.age < 0) continue; // 還沒輪到
       const k = e.age / e.life;
+      if (e.path) {
+        const u = e.path[0] < e.path[1] ? k ** 1.5 : 1 - (1 - k) ** 1.5;
+        e.y = e.path[0] + (e.path[1] - e.path[0]) * u;
+        e.x = e.sx + Math.sin(e.seed + k * 7) * e.swing * (1 - 0.5 * k);
+        const s = e.size * 2.6;
+        ectx.globalAlpha = clamp(Math.min(1, k / 0.12) * Math.min(1, (1 - k) / 0.2), 0, 1);
+        ectx.drawImage(emberSprite(mix(colors.light, colors.primary, 0.35 + 0.4 * k)), e.x - s / 2, e.y - s / 2, s, s * 1.7);
+        continue;
+      }
       // 熱空氣往上推，空氣阻力讓迸出的餘燼慢下來，再被微風帶著搖擺
       e.vx *= 1 - Math.min(1, dt * 1.6);
       e.vy = e.vy * (1 - Math.min(1, dt * 1.6)) - 34 * dt;
@@ -401,19 +363,19 @@
   requestAnimationFrame(frame);
 
   // ---------- 沉浸模式 ----------
-  const ICON_EXPAND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.id = 'immersiveButton';
   toggle.className = 'immersive-toggle';
   toggle.setAttribute('aria-label', '沉浸模式：只留下火');
-  toggle.innerHTML = `${ICON_EXPAND}<span>沉浸</span>`;
+  toggle.title = '沉浸：只留下火';
+  toggle.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-expand"></use></svg><span>沉浸</span>';
   stage.appendChild(toggle);
 
   const overlay = document.createElement('div');
   overlay.className = 'immersive-overlay';
   overlay.setAttribute('aria-hidden', 'true');
-  overlay.innerHTML = '<button type="button" class="immersive-exit" aria-label="離開沉浸模式">✕</button><div class="immersive-caption"><strong></strong><p></p><small></small></div>';
+  overlay.innerHTML = '<button type="button" class="immersive-exit" aria-label="離開沉浸模式"><svg class="i" aria-hidden="true"><use href="#i-close"></use></svg></button><div class="immersive-caption"><strong></strong><p></p><small></small></div>';
   document.body.appendChild(overlay);
   const caption = overlay.querySelector('.immersive-caption');
   const exitButton = overlay.querySelector('.immersive-exit');
@@ -423,8 +385,8 @@
     const name = document.getElementById('flameName')?.textContent.trim() || '';
     const description = document.getElementById('flameDescription')?.textContent.trim() || '';
     caption.querySelector('strong').textContent = lit ? name : '黑暗之中';
-    caption.querySelector('p').textContent = lit ? (description.includes('。') ? `${description.split('。')[0]}。` : description) : '在中央用你的節奏輕點，停下後，火就會在黑暗裡亮起來。';
-    caption.querySelector('small').textContent = lit ? '輕碰另一支手機也能傳火 ・ 輕點空白處隱藏文字' : '輕點空白處隱藏文字';
+    caption.querySelector('p').textContent = lit ? (description.includes('。') ? `${description.split('。')[0]}。` : description) : '用你的節奏敲亮炭火，停手後，火就會在黑暗裡亮起來。';
+    caption.querySelector('small').textContent = lit ? '輕點空白處隱藏文字，輕碰另一支手機也能傳火' : '輕點空白處隱藏文字';
   }
   const nameNode = document.getElementById('flameName');
   if (nameNode) new MutationObserver(() => document.body.classList.contains('immersive') && fillCaption()).observe(nameNode, { childList: true, characterData: true, subtree: true });
@@ -496,6 +458,9 @@
     enter,
     exit,
     bloom: playBloom,
+    stream,
+    /** 這段時間內不要自動放光。 */
+    hush(ms) { quietUntil = performance.now() + ms; },
     get state() {
       return { glow, embers: embers.length, stars: stars.length, immersive: document.body.classList.contains('immersive'), colors };
     }

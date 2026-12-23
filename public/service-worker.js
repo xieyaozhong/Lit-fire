@@ -26,7 +26,10 @@ const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css',
-  '/clean-ui.css?v=1',
+  '/fire-serif.woff2',
+  '/ring-iron.webp',
+  '/ring-light.webp',
+  '/grain.png',
   '/performance-core.js?v=1',
   '/flame-meaning-texts-v2.js?v=4',
   '/ignition-touch-guard.js?v=1',
@@ -40,10 +43,16 @@ const APP_SHELL = [
   '/transfer-haptic-feedback.js?v=3',
   '/flame-sound.js',
   '/fire-atmosphere.js',
+  '/fire-sim.js',
+  '/fluid-fire.js',
   '/themed-fire.js?v=2',
   '/persistent-flame.js?v=4',
+  '/fire-ring.js',
+  '/fire-codex.js',
+  '/fire-rite.js',
   '/flame-variant-display-guard.js?v=1',
   '/pwa-install.js?v=3',
+  '/codex-fires.webp',
   '/icon.svg',
   '/flame-icon.png?s=180'
 ];
@@ -62,16 +71,23 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// 頁面以網路上的為準；但伺服器閒置後要 30～60 秒才醒，等 3 秒還沒回應就先用存著的畫面打開，
+// 不讓人對著空白等。App 開起來後會自己連線，也會自己檢查有沒有新版本。
+const PAGE_WAIT_MS = 3000;
 async function networkFirst(request) {
-  try {
-    const response = await fetch(request);
+  const saved = async () => (await caches.match(request)) || (await caches.match('/index.html'));
+  const network = fetch(request).then(async (response) => {
     if (response.ok) {
       const cache = await caches.open(CACHE_NAME);
       cache.put(request, response.clone());
     }
     return response;
+  });
+  const patience = new Promise((resolve) => { setTimeout(resolve, PAGE_WAIT_MS); }).then(saved);
+  try {
+    return (await Promise.race([network, patience])) || (await network);
   } catch {
-    return (await caches.match(request)) || (await caches.match('/index.html'));
+    return (await saved()) || Response.error();
   }
 }
 

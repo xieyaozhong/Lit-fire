@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check flame-icon.js && node --check public/app.js && node --check public/flame-app-icon.js && node --check public/airdrop-transfer.js && node --check public/flame-fusion-display.js && node --check public/transfer-haptic-feedback.js && node --check public/flame-rarity-engine-v3.js && node --check public/themed-fire.js && node --check public/persistent-flame.js && node --check public/flame-sound.js && node --check public/fire-atmosphere.js"
+    "check": "node --check server.js && node --check flame-icon.js && node --check public/app.js && node --check public/flame-app-icon.js && node --check public/airdrop-transfer.js && node --check public/flame-fusion-display.js && node --check public/transfer-haptic-feedback.js && node --check public/flame-rarity-engine-v3.js && node --check public/themed-fire.js && node --check public/fire-sim.js && node --check public/fluid-fire.js && node --check public/persistent-flame.js && node --check public/fire-ring.js && node --check public/fire-codex.js && node --check public/fire-rite.js && node --check public/flame-sound.js && node --check public/fire-atmosphere.js"
   },
   "engines": {
     "node": ">=18"

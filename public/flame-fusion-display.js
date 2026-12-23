@@ -122,17 +122,6 @@
     }).observe(button, { attributes: true, attributeFilter: ['class'] });
   }
 
-  const style = document.createElement('style');
-  style.textContent = `
-    .flame-fusion-badge {
-      display: inline-flex; width: fit-content; margin: 4px 0 6px 6px; padding: 3px 9px;
-      border: 1px solid rgba(255, 214, 150, .32); border-radius: 999px;
-      font-size: 11px; font-weight: 800; letter-spacing: .12em; color: #fff1cf;
-      background: linear-gradient(90deg, color-mix(in srgb, var(--flame-primary, #ff9f43) 38%, transparent), color-mix(in srgb, var(--flame-secondary, #69e7ff) 38%, transparent));
-    }
-    .flame-fusion-badge[hidden] { display: none !important; }
-  `;
-  document.head.appendChild(style);
 
   const badge = document.createElement('span');
   badge.id = 'flameFusionBadge';

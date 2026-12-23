@@ -87,8 +87,11 @@ function flameHalfWidth(u, maxWidth) {
 function renderFlameRgb(colors, size) {
   const [c0, c1, c2, c3] = colors.map(hexToRgb);
   const white = [255, 255, 255];
-  const bgCenter = mix([52, 32, 78], c3, 0.32);
-  const bgEdge = [12, 8, 20];
+  // 炭黑的底，和 App 裡一樣有一個鐵環圍著火
+  const bgCenter = mix([30, 24, 25], c3, 0.24);
+  const bgEdge = [8, 6, 7];
+  const RING_INNER = 0.33;
+  const RING_WIDTH = 0.072;
 
   const layers = [
     { top: 0.15, bottom: 0.82, width: 0.245, lean: 0.055, phase: 0.0, base: c3, tip: c2, alpha: 0.95 },
@@ -125,23 +128,33 @@ function renderFlameRgb(colors, size) {
       });
       const dyBg = (y - 0.4) * 1.05;
       const dyGlow = (y - 0.58) * 0.92;
-      const dyRing = y - 0.53;
+      const dyRing = y - 0.5;
 
       for (let px = 0; px < size; px += 1) {
         for (let sx = 0; sx < samples; sx += 1) {
           const x = (px + (sx + 0.5) / samples) / size;
           const dx = x - 0.5;
 
-          // 背景：深紫夜空徑向漸層。
+          // 背景：炭黑，中央帶一點火的顏色。
           let color = mix(bgCenter, bgEdge, smoothstep(0, 0.78, Math.sqrt(dx * dx + dyBg * dyBg)));
 
           // 火焰周圍的光暈。
           const glow = (1 - smoothstep(0, 0.42, Math.sqrt(dx * dx + dyGlow * dyGlow))) ** 2 * 0.55;
           if (glow > 0) color = mix(color, c1, glow);
 
-          // 細環，呼應 App 內的點火圓。
-          const ringDistance = Math.abs(Math.sqrt(dx * dx + dyRing * dyRing) - 0.36);
-          if (ringDistance < 0.008) color = mix(color, c0, (1 - smoothstep(0, 0.008, ringDistance)) * 0.22);
+          // 鐵環：兩側捲起的邊、中間一道溝；左上是月光，內緣與下方被火照亮。
+          const ringRadius = Math.sqrt(dx * dx + dyRing * dyRing);
+          const across = (ringRadius - RING_INNER) / RING_WIDTH;
+          if (across > 0 && across < 1) {
+            const facing = (dx * -0.5 + dyRing * -0.86) / ringRadius; // 1＝朝左上
+            const slope = across < 0.26 ? Math.cos((across / 0.26) * Math.PI) : across > 0.7 ? Math.cos(((across - 0.7) / 0.3) * Math.PI) : 0;
+            const groove = Math.abs(across - 0.48) < 0.07 ? 0.5 : 1;
+            const cold = (34 + 46 * Math.max(0, -slope * facing) ** 1.5 + 10 * (1 - across)) * groove;
+            const warm = (0.62 * (1 - smoothstep(0, 0.3, across)) + 0.34 * Math.max(0, slope) * (across > 0.5 ? 1 : 0) + 0.12) * (0.62 + 0.38 * (dyRing / ringRadius)) * groove;
+            color = mix([cold * 1.02, cold * 0.96, cold], c1, warm);
+          } else if (across >= 1 && across < 1.5) {
+            color = mix(color, bgEdge, 0.6 * (1.5 - across) * 2); // 環的影子
+          }
 
           for (let index = 0; index < layers.length; index += 1) {
             const geometry = rowGeometry[index];

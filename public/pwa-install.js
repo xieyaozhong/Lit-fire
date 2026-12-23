@@ -16,48 +16,6 @@
   const canShowIosGuide = Date.now() - dismissedAt > 1000 * 60 * 60 * 24 * 7;
   let deferredPrompt = null;
 
-  const style = document.createElement('style');
-  style.textContent = `
-    .pwa-install-card {
-      position: fixed;
-      left: max(14px, env(safe-area-inset-left));
-      right: max(14px, env(safe-area-inset-right));
-      bottom: max(14px, env(safe-area-inset-bottom));
-      z-index: 10000;
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 12px;
-      align-items: center;
-      padding: 14px 14px 14px 16px;
-      border: 1px solid rgba(255,255,255,.16);
-      border-radius: 18px;
-      background: rgba(15,10,27,.94);
-      color: #fff;
-      box-shadow: 0 18px 50px rgba(0,0,0,.42);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      font-family: inherit;
-    }
-    .pwa-install-card strong { display:block; margin-bottom:4px; }
-    .pwa-install-card p { margin:0; color:rgba(255,255,255,.72); font-size:13px; line-height:1.45; }
-    .pwa-install-actions { display:flex; gap:8px; align-items:center; }
-    .pwa-install-card button {
-      min-height: 40px;
-      border: 0;
-      border-radius: 12px;
-      padding: 0 13px;
-      font: inherit;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .pwa-install-primary { background:#ffb85c; color:#25140a; }
-    .pwa-install-close { background:rgba(255,255,255,.1); color:#fff; }
-    @media (max-width: 520px) {
-      .pwa-install-card { grid-template-columns: 1fr; }
-      .pwa-install-actions { justify-content:flex-end; }
-    }
-  `;
-  document.head.appendChild(style);
 
   function removeCard() {
     document.querySelector('.pwa-install-card')?.remove();
@@ -67,7 +25,7 @@
     removeCard();
     const card = document.createElement('aside');
     card.className = 'pwa-install-card';
-    card.setAttribute('role', 'dialog');
+    card.setAttribute('role', 'complementary');
     card.setAttribute('aria-label', title);
 
     const copy = document.createElement('div');
@@ -83,7 +41,7 @@
     if (actionLabel && onAction) {
       const action = document.createElement('button');
       action.type = 'button';
-      action.className = 'pwa-install-primary';
+      action.className = 'primary-button pwa-install-primary';
       action.textContent = actionLabel;
       action.addEventListener('click', onAction);
       actions.appendChild(action);
@@ -91,7 +49,7 @@
 
     const close = document.createElement('button');
     close.type = 'button';
-    close.className = 'pwa-install-close';
+    close.className = 'secondary-button pwa-install-close';
     close.textContent = '稍後';
     close.addEventListener('click', () => {
       localStorage.setItem('litFireInstallDismissedAt', String(Date.now()));
@@ -100,7 +58,7 @@
     actions.appendChild(close);
 
     card.append(copy, actions);
-    document.body.appendChild(card);
+    (document.querySelector('.app-shell') || document.body).appendChild(card);
   }
 
   // 讓其他模組（例如「更換 App 圖示」）也能觸發安裝。
