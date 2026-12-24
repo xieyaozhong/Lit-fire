@@ -55,6 +55,8 @@
   let last = 0;
   let power = 1; // 點著、傳火時整把火的旺盛程度
   let duo = 0; // 融合火：兩種顏色在火裡繞
+  let paired = false; // 上一格是不是融合火
+  let alone = null; // 還沒融合時的顏色
   let pokes = [];
   let puffs = []; // 一陣一陣的小爆燃
   let flakes = []; // 冰晶、花瓣
@@ -116,6 +118,7 @@
   // 有形狀的火（心、月、鳳…）則是一條分界線繞著它轉
   const NARROW = new Set(['flint', 'pure-spark', 'frost', 'echo']);
   const SHAPED = new Set(['tide', 'aurora', 'moon', 'galaxy', 'dawn', 'heart', 'phoenix']);
+  const EDGED = new Set(['heart', 'moon']); // 最前面一圈穩穩的邊是一把火，往上竄的火舌是另一把
   function blend(x, y) {
     const stray = (wave(T * 0.9 + x * 4) - 0.5) * 0.7;
     if (SHAPED.has(type)) return clamp(0.5 + x * Math.cos(T * 1.15) * 3.4 + (y - 0.25) * Math.sin(T * 1.15) * 2.2 + stray);
@@ -135,7 +138,7 @@
     }
     const a = x * 3.6 + y * 2.4 + T * 0.7;
     const [c, d] = [Math.cos(a), Math.sin(a)];
-    const t = duo ? tint ?? blend(x, y) : 0;
+    const t = duo ? tint ?? (EDGED.has(type) ? 0 : blend(x, y)) : 0;
     add(amount * c * c, c > 0 ? 0 : 2, t);
     add(amount * d * d, d > 0 ? 1 : 3, t);
   }
@@ -156,8 +159,8 @@
       fly(rand(-w, w), rand(y[0], y[1]), rand(-0.12, 0.12), up * rand(0.5, 1.2), rand(life[0], life[1]), rand(size[0], size[1]), kind, 0.1);
     }
   }
-  function puff(x, y, size, heat, life = 0.16, vx = 0, vy = 0.8, layer = 2) {
-    puffs.push({ x, y, size, heat, life, age: 0, vx, vy, layer });
+  function puff(x, y, size, heat, life = 0.16, vx = 0, vy = 0.8, layer = 2, tint = 0) {
+    puffs.push({ x, y, size, heat, life, age: 0, vx, vy, layer, tint });
   }
   /** 推一把空氣（strength 是火環半徑／秒）。 */
   function push(x, y, vx, vy, r = 0.3) {
@@ -588,7 +591,7 @@
         const v = (1.5 * spin * (0.35 + r)) / 0.02;
         const heat = (0.46 - 0.24 * r) * Math.min(1, 0.3 + r * 2) * (0.1 + 1.2 * wave(T * 1.3 + i * 0.42 + arm * 40) ** 1.6);
         const off = (chance(i * 3.7 + arm * 91) - 0.5) * 0.1 * (0.4 + r); // 旋臂是一大片散開的火，不是一條管子
-        put(x + off * Math.sin(a), y + CENTER - off * Math.cos(a) * tilt, 0.045 * (1.25 - 0.35 * r), heat, (nx - x) * v, (ny - y) * v);
+        put(x + off * Math.sin(a), y + CENTER - off * Math.cos(a) * tilt, 0.045 * (1.25 - 0.35 * r), heat, (nx - x) * v, (ny - y) * v, arm); // 融合火：兩條旋臂各是一把火
         if (r > 0.6 && Math.random() < DT * 0.5 * spin) fly(x, y + CENTER, (nx - x) * v * 1.4, (ny - y) * v * 1.4, rand(1, 2.2), rand(0.018, 0.034), 3);
       }
     }
@@ -961,7 +964,7 @@
         boost = Math.max(boost, 1 + 1.1 * Math.exp(-e.age * 3.6) * (e.strength || 1));
         if (!e.done) {
           e.done = true;
-          puff(0, 0.12, 0.4, 2, 0.22, 0, 2.2);
+          for (const layer of [0, 1, 2]) puff((layer - 1) * 0.12, 0.1, 0.26, 1.5, 0.2, (layer - 1) * 0.7, 2.2, layer);
           push(0, 0.05, 0, 1.7, 0.5);
           burst(0, 0.08, Math.round(54 * (e.strength || 1)), { speed: [0.8, 3], fan: 0.42, life: [0.7, 1.7] });
         }
@@ -999,10 +1002,10 @@
             }
           }
         } else {
-          boost = Math.max(boost, 1 + 1.1 * Math.exp(-(e.age - 0.8) * 3.4));
+          boost = Math.max(boost, 1 + 0.6 * Math.exp(-(e.age - 0.8) * 3.6)); // 不要一片死白：撞在一起的時候，兩種顏色都要看得到
           if (!e.done) {
             e.done = true;
-            puff(0, 0.35, 0.46, 2, 0.2, 0, 1.2);
+            for (const side of [-1, 1]) puff(side * 0.12, 0.3, 0.27, 1.3, 0.2, side * 0.8, 1.3, side < 0 ? 0 : 3, side < 0 ? 0 : 1);
             burst(0, 0.4, 60, { speed: [0.7, 2.8], fan: 1, life: [0.7, 1.6] });
           }
         }
@@ -1019,7 +1022,7 @@
         puffs.splice(i, 1);
         continue;
       }
-      sim.add(toU(p.x), toV(p.y), p.size / SPAN, p.heat * (1 - p.age / p.life), p.vx / SPAN, p.vy / SPAN, 0, p.layer);
+      sim.add(toU(p.x), toV(p.y), p.size / SPAN, p.heat * (1 - p.age / p.life), p.vx / SPAN, p.vy / SPAN, duo ? (duo === 2 ? 1 - p.tint : p.tint) : 0, p.layer);
     }
   }
 
@@ -1127,6 +1130,13 @@
     burn = (env.variant && window.firePassVariantBurn?.(env.variant)) || {};
     const real = clockTick(env, B('tempo', 1) * (PACE[name] || 1));
     duo = env.colorsB ? (env.duoFlip ? 2 : 1) : 0;
+    if (duo && !paired) {
+      // 剛融合：原本那把火還是原本的顏色，新的顏色從火根燒上來
+      const away = alone ? alone.reduce((sum, value, i) => sum + Math.abs(value - env.colorsB.primary[i]), 0) : 999;
+      sim.paint(away < 40 ? 1 : 0);
+    }
+    paired = duo > 0;
+    if (!paired) alone = env.colors.primary;
     pokes = [...(env.pokes || [])];
     sim.begin();
     power = 1;
@@ -1165,7 +1175,7 @@
       size: env.width * (env.dpr || 1), dt: DT, time: T, span: SPAN, params: p, colors,
       second: env.colorsB ? dress(env.colorsB) : null,
       up: env.up || [0, 1], wind: p.wind || [0, 0], shift: depthShift(env), pokes,
-      bed: { show: bedShow, ember, fire: 0.9 * (0.85 + 0.15 * wave(T * 6)), cold },
+      bed: { show: bedShow, ember, fire: 0.9 * (0.85 + 0.15 * wave(T * 6)), cold, turn: env.duoTurn || 0 },
       scene: sceneLast ? { name: sceneLast[0], show: sceneShow, values: sceneLast[1] } : null,
       render: !env.skipRender
     });
@@ -1198,6 +1208,7 @@
     }
     burn = {};
     duo = 0;
+    paired = false;
     const real = clockTick(env, 1);
     pokes = [...(env.pokes || [])];
     sim.begin();

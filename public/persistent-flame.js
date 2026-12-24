@@ -114,6 +114,26 @@
     }
   });
 
+  // 融合火：鐵環一半映著一把火、一半映著另一把；兩把火互換位置時，光跟著慢慢轉過去
+  let turned = '';
+  let shownPair = null;
+  function lightPair(time, on) {
+    if (!on) {
+      if (!shownPair) return;
+      shownPair = null;
+      ringLight.classList.remove('paired');
+      return;
+    }
+    if (shownPair !== pair) {
+      shownPair = pair;
+      ringLight.style.setProperty('--lit-a', pair[0].primary.join(', '));
+      ringLight.style.setProperty('--lit-b', pair[1].primary.join(', '));
+      ringLight.classList.add('paired');
+    }
+    const turn = `${Math.round((reduceMotion ? 0 : window.firePassFusionCycle?.phase(time) ?? 0) * 36) * 5}deg`; // 五度一格就夠順，不必每一格重畫鐵環
+    if (turn !== turned) ringLight.style.setProperty('--turn', (turned = turn));
+  }
+
   // ---------- 傾斜：火往真正的上方燒 ----------
   const up = [0, 1];
   let lean = 0;
@@ -226,6 +246,7 @@
     // 照在鐵環上的火光
     glow += ((lit ? 0.35 + 0.65 * hearth.gain : 0.5 + 0.12 * Math.sin(t * 1.25) + 0.4 * hearth.gather) - glow) * (1 - Math.exp(-dt * (lit ? 3.2 : 1.6)));
     const flicker = reduceMotion ? 0.9 : 0.86 + 0.14 * noise(t);
+    lightPair(time, lit && Boolean(pair));
     ringLight.style.opacity = String(clamp(glow * flicker + flash * 0.5 + stoke * 0.12, 0, 1).toFixed(3));
 
     up[0] = Math.sin(lean);
@@ -243,9 +264,9 @@
     const engine = fluid();
     if (hearth.engine === 'fluid' && engine.supported) {
       if (lit) {
-        const flip = pair && (window.firePassFusionCycle?.phase(time) ?? 0) > 0.5;
+        const swap = pair ? window.firePassFusionCycle?.phase(time) ?? 0 : 0;
         engine.draw(engine.has(type) ? type : 'spark', ctx, {
-          ...env, gain: hearth.gain, colors: pair ? pair[0] : colors, colorsB: pair ? pair[1] : null, duoFlip: flip
+          ...env, gain: hearth.gain, colors: pair ? pair[0] : colors, colorsB: pair ? pair[1] : null, duoFlip: swap > 0.5, duoTurn: swap * Math.PI
         });
       } else {
         engine.idle(ctx, { ...env, gather: hearth.gather, marks: hearth.marks, stoke, colors: asleep ? colors : null });
