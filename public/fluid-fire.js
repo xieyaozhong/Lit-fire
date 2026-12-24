@@ -1157,7 +1157,7 @@
       size: env.width * (env.dpr || 1), dt: warm ? DT : 0.0001, time: T, span: SPAN,
       params: smoulder > 0
         ? { ...SIM, soot: smoulder > 2.9 ? 9 : 44, smoke: 2.1, smokeFade: 0.45, smokeLift: 1.6, lift: 6, cool: 1.5, coolHot: 2, wild: 1.1, swirl: 10, stiff: 5, fill: smoulder > 2.9 ? 1 : 0, skin: 0, glow: 0.15, mottle: 0.5, crisp: 0.4, baseY: toV(0) }
-        : { ...SIM, soot: 0.9, smoke: 0.5, smokeFade: 0.7, cool: 1.05, coolHot: 0.2, lift: 11, stiff: 7, mottle: 0.8, exposure: 1.2, thick: [1, 1.3, 0.3], baseY: toV(0) },
+        : { ...SIM, soot: 0.9, smoke: 0.5, smokeFade: 0.7, cool: 2.5, coolHot: 0.6, lift: 12, stiff: 7, swirl: 8, mottle: 1.4, exposure: 1.3, thick: [1, 1.3, 0.3], baseY: toV(0) },
       colors: dress(env.colors || EMBER_COLORS), up: env.up || [0, 1], pokes,
       bed: { show: bedShow * (env.dim ?? 1), ember, fire: 0.12 + 0.5 * gather + 0.4 * (env.stoke || 0), cold, colors: dress(env.colors || EMBER_COLORS) },
       scene: sceneLast && sceneShow > 0.01 ? { name: sceneLast[0], show: sceneShow, values: sceneLast[1] } : null,

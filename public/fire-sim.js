@@ -203,7 +203,8 @@
         float high = smoothstep(1.15, 1.75, (uv.y - uBaseY) * uSpan);
         // 冷熱不均：混到冷空氣的地方先暗下來，火裡才有一條條的紋理與破洞
         vec2 q = vec2(uv.x * 15., uv.y * 8. - uTime * 4.6);
-        float cold = 1. + uMottle * (vnoise(q) * 1.3 + vnoise(q * 2.3 + 9.) * .9 - 1.1);
+        // （再怎麼樣都要冷一點，小於零的話空中會憑空自己燒起來）
+        float cold = max(.18, 1. + uMottle * (vnoise(q) * 1.3 + vnoise(q * 2.3 + 9.) * .9 - 1.1));
         float T = max(0., h.r - uDt * (uCool * (1. + 6. * high) + uCoolK * h.r * h.r) * cold);
         // 沿著這一步走過的路，分三小步點著（只看終點的話，火裡會留下一圈圈的紋路）
         float rate = 1. - exp(-uDt * uCatch / 3.), add = 0.;
