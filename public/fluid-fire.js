@@ -52,6 +52,7 @@
   const B = (key, fallback) => burn[key] ?? fallback;
   let T = 0; // 依變體快慢調整過的時間
   let DT = 0;
+  let REAL = 1 / 60; // 真正過了多久（不管火燒得快慢）
   let last = 0;
   let power = 1; // 點著、傳火時整把火的旺盛程度
   let vigor = 1; // 同一件事，但是慢慢跟上：決定大小、水位這些形狀，才不會一瞬間跳出來
@@ -61,12 +62,8 @@
   let alone = null; // 還沒融合時的顏色
   let pokes = [];
   let puffs = []; // 一陣一陣的小爆燃
-  let flakes = []; // 冰晶、花瓣
-  let arcs = [];
   let ember = 0.85; // 炭有多紅
   let cold = 1; // 炭上的灰
-  let sceneShow = 0;
-  let sceneLast = null;
   let bedShow = 1;
   let warmUntil = 0; // 還有餘火要算到什麼時候
   let smoulder = 0; // 剛熄：還會冒一會兒煙（秒）
@@ -144,7 +141,7 @@
     add(amount * c * c, c > 0 ? 0 : 2, t);
     add(amount * d * d, d > 0 ? 1 : 3, t);
   }
-  /** 火星。kind：0 火星、1 餘燼、2 會閃的餘燼、3 星點、4 彩屑。 */
+  /** 火星。kind：0 火星、1 餘燼、2 會閃的餘燼。 */
   function fly(x, y, vx, vy, life, size, kind = 0, cool = 0) {
     sim.spark(toU(x), toV(y), vx / SPAN, vy / SPAN, life, size / SPAN, kind, cool);
   }
@@ -152,7 +149,7 @@
     for (let i = 0; i < n; i += 1) {
       const angle = aim + rand(-1, 1) * fan * Math.PI;
       const v = rand(speed[0], speed[1]);
-      fly(x, y, Math.cos(angle) * v, Math.sin(angle) * v, rand(life[0], life[1]), rand(size[0], size[1]), kind, kind === 4 ? Math.random() : cool);
+      fly(x, y, Math.cos(angle) * v, Math.sin(angle) * v, rand(life[0], life[1]), rand(size[0], size[1]), kind, cool);
     }
   }
   /** 餘燼從火裡浮起來，跟著熱氣流走。 */
@@ -171,65 +168,50 @@
 
   const breath = () => 1 + B('pulse', 0) * Math.sin((T / B('pulsePeriod', 2)) * TAU);
 
+  const ALL = [0, 1, 2, 3];
   const SEAT = [0.035, 0.018, 0.002, -0.014]; // 越後面的火舌，根的位置越高：炭床是有深度的
   const LANE = [0.06, -0.52, 0.5, -0.04]; // 四層的大火舌各站在哪裡：後面、左、右、前面
 
   /**
    * 一般的火都從這裡燒起：一口一口的火舌，各自在不同的地方竄起、燒完、再換個地方，火就不會規律。
-   * even 是左右對稱、不受擾動的火（純正星火）。
+   * on 是用前後四層裡的哪幾層。
    */
-  function hearth({ x = 0, y = 0, w = 0.3, heat = 1, rise = 1, size = 0.15, n = 8, seed = 0, lick = 1, lean = 0, even = false } = {}) {
+  function hearth({ x = 0, y = 0, w = 0.3, heat = 1, rise = 1, size = 0.15, n = 8, seed = 0, lick = 1, lean = 0, on = ALL } = {}) {
     const half = w * B('width', 1);
     const tall = B('height', 1);
     const twin = B('twin', 0) * 2.3;
     const strong = heat * breath() * Math.sqrt(B('density', 1));
     for (const off of twin ? [-twin, twin] : [0]) {
-      if (!even) {
-        for (let i = 0; i < n; i += 1) {
-          const layer = (i + seed) % 4;
-          const id = i * 7.7 + seed * 31 + off * 50;
-          const turn = (T * B('flicker', 1)) / (0.42 + 0.42 * chance(id)) + chance(id + 3) * 10;
-          const k = Math.floor(turn);
-          const u = turn - k;
-          const at = chance(k * 1.37 + id) * 2 - 1;
-          const place = at * Math.sqrt(Math.abs(at)) * half; // 中間多、兩旁少
-          const strength = 1 - lick * 0.75 + lick * (0.45 + 1.05 * chance(k * 2.11 + id + 9));
-          const dome = 1 - 0.5 * (place / half) ** 2;
-          put(
-            x + off + place * (1 - 0.3 * u), y + SEAT[layer] + 0.07 * u - 0.03 * (place / half) ** 2,
-            size * (0.72 + 0.5 * chance(k * 3.3 + id + 5)) * dome, strong * strength * Math.sin(Math.PI * u) ** 0.8 * dome,
-            lean + (chance(k * 5.1 + id) - 0.5) * 0.5, rise * tall * (0.5 + 0.9 * u) * dome, null, layer
-          );
-        }
-        [0.1, -0.5, 0.5, -0.1].forEach((u, layer) => put(x + off + u * half, y + SEAT[layer], size * 0.8, strong * 0.3, lean, rise * tall * 0.4, null, layer));
-        continue;
-      }
       for (let i = 0; i < n; i += 1) {
-        const u = n > 1 ? (i / (n - 1)) * 2 - 1 : 0;
-        const k = Math.abs(i - (n - 1) / 2);
-        const flick = wave(T * 2.7 * B('flicker', 1) + seed * 13 + k * 5.3 + off * 9);
-        const slow = wave(T * 0.8 + seed * 7 + k * 3.1 + 40 + off * 5);
-        const dome = 1 - 0.6 * u * u;
-        const amount = strong * dome * (1 - 0.5 * lick + lick * flick * (0.5 + slow));
+        const layer = on[(i + seed) % on.length];
+        const id = i * 7.7 + seed * 31 + off * 50;
+        const turn = (T * B('flicker', 1)) / (0.42 + 0.42 * chance(id)) + chance(id + 3) * 10;
+        const k = Math.floor(turn);
+        const u = turn - k;
+        const at = chance(k * 1.37 + id) * 2 - 1;
+        const place = at * Math.sqrt(Math.abs(at)) * half; // 中間多、兩旁少
+        const strength = 1 - lick * 0.75 + lick * (0.45 + 1.05 * chance(k * 2.11 + id + 9));
+        const dome = 1 - 0.5 * (place / half) ** 2;
         put(
-          x + off + u * half, y + 0.015 - u * u * 0.03,
-          size * (0.75 + 0.4 * dome), amount,
-          lean, rise * tall * dome * (0.6 + 0.8 * flick)
+          x + off + place * (1 - 0.3 * u), y + SEAT[layer] + 0.07 * u - 0.03 * (place / half) ** 2,
+          size * (0.72 + 0.5 * chance(k * 3.3 + id + 5)) * dome, strong * strength * Math.sin(Math.PI * u) ** 0.8 * dome,
+          lean + (chance(k * 5.1 + id) - 0.5) * 0.5, rise * tall * (0.5 + 0.9 * u) * dome, null, layer
         );
       }
+      on.forEach((layer) => put(x + off + [0.1, -0.5, 0.5, -0.1][layer] * half, y + SEAT[layer], size * 0.8, strong * 0.3, lean, rise * tall * 0.4, null, layer));
     }
   }
 
   /**
    * 四股大火舌，一層一股：各自慢慢換位置、一強一弱輪著竄高，前後交錯，火堆才有厚度。
    */
-  function tongues({ x = 0, w = 0.3, heat = 1, rise = 1.4, size = 0.15, pace = 1, seed = 0, level = [0.95, 0.9, 0.9, 0.8] } = {}) {
+  function tongues({ x = 0, w = 0.3, heat = 1, rise = 1.4, size = 0.15, pace = 1, seed = 0, level = [0.95, 0.9, 0.9, 0.8], on = ALL } = {}) {
     const half = w * B('width', 1);
     const tall = B('height', 1);
     const twin = B('twin', 0) * 2.3;
     const strong = heat * breath() * Math.sqrt(B('density', 1));
     for (const off of twin ? [-twin, twin] : [0]) {
-      for (let layer = 0; layer < 4; layer += 1) {
+      for (const layer of on) {
         const id = seed * 17 + layer * 31.7 + off * 41;
         const at = LANE[layer] * 0.9 + (wave(T * 0.8 * pace + id) - 0.5) * 0.9;
         const beat = (0.4 + 0.85 * wave(T * 1.9 * pace * B('flicker', 1) + id + 7)) * level[layer];
@@ -261,7 +243,7 @@
     hearth({ w: 0.36, heat: 0.7, rise: 2.1, size: 0.135, lean: g * 0.5, n: 10 });
     tongues({ w: 0.24, heat: 1, rise: 2.2, size: 0.148, pace: 1.5 });
     for (let i = count(9, 'streak'); i > 0; i -= 1) fly(rand(-0.15, 0.15), rand(0.1, 0.5), g * 1.2 + rand(-0.2, 0.2), rand(1.4, 2.6), rand(0.35, 0.7), rand(0.008, 0.015));
-    return { ...CAMP, lift: 11, swirl: 8, wild: 7, stiff: 2.4, cool: 1.2, fill: 0.72, skin: 0.7, detail: 0.012, wind: [clamp(g * 7, -8, 8), 0], bed: 0.8 };
+    return { ...CAMP, lift: 11, swirl: 8, wild: 7, stiff: 2.4, cool: 1.2, fill: 0.72, skin: 0.7, wind: [clamp(g * 7, -8, 8), 0], bed: 0.8, hair: [0.75, 3.8, 0.7, 0.34] };
   }
 
   /** 夢燼：慢動作的大火，像在水裡一樣緩緩翻捲，餘燼在四周遊走。 */
@@ -269,57 +251,57 @@
     hearth({ w: 0.42, heat: 0.46, rise: 0.45, size: 0.19, n: 8, lick: 0.9 });
     tongues({ w: 0.3, heat: 0.62, rise: 0.6, size: 0.18, pace: 0.42 });
     embers(3.2, { w: 0.6, y: [0.1, 1.2], life: [2.6, 4.6], up: 0.1, size: [0.012, 0.022] });
-    return { lift: 4.4, swirl: 9, wild: 2.4, stiff: 2.4, cool: 0.46, coolHot: 0.12, draft: [0.36, 0.5], stretch: 2.6, mottle: 1.3, damp: 0.7, soot: 0.5, smoke: 0.3, smokeFade: 0.7, detail: 0.014, silk: 0.045, glow: 0.9, strand: 0.25, shade: [0.32, 1.6], veil: 0.42, bed: 0.55 };
+    return { lift: 4.4, swirl: 9, wild: 2.4, stiff: 2.4, cool: 0.46, coolHot: 0.12, draft: [0.36, 0.5], stretch: 2.6, mottle: 1.3, damp: 0.7, soot: 0.5, smoke: 0.3, smokeFade: 0.7, silk: 0.045, glow: 0.9, shade: [0.32, 1.6], veil: 0.42, bed: 0.55, hair: [0.85, 2.6, 1.2, 0.3] };
   }
 
-  /** 森靈火：火像植物一樣生長，火枝從根部長出、彎曲、分岔，火沿著枝條燒起來。 */
+  /**
+   * 森靈火：火像新芽一樣長。一片一片葉子似的火從同一個根抽出來，先是短短一截，慢慢長高、往外彎、把腰身撐開，
+   * 火絲順著葉脈往尖端走；長滿了輕輕搖一會兒，再從根部燒上去，把位置讓給下一片。
+   */
   function forest() {
     const rate = B('sprouts', 1);
-    const limit = Math.round(6 * Math.max(1, rate));
     const wide = B('branchWidth', 1);
-    state.vines ??= [];
-    const vines = state.vines;
-    const standing = vines.filter((v) => v.fade === 0).length;
-    if (standing < 3 || (vines.length < limit && count(2.2 * rate, 'vine'))) { // 至少有三枝還站著
-      state.side = -(state.side || 1); // 左右輪流長，才看得出枝形
-      vines.push({ path: [[state.side * rand(0.02, 0.2), 0.02]], angle: Math.PI / 2 - state.side * rand(0.2, 0.8), speed: rand(0.7, 0.95), age: 0, life: rand(1.1, 1.7), hold: rand(0.7, 1.7), gen: 0, seed: rand(0, 9), fade: 0, layer: Math.floor(rand(0, 4)) });
-    }
-    for (let i = vines.length - 1; i >= 0; i -= 1) {
-      const v = vines[i];
-      const tip = v.path[v.path.length - 1];
-      if (v.fade > 0) {
-        v.fade += DT / 1.1;
-        if (v.fade > 1) {
-          vines.splice(i, 1);
-          continue;
-        }
-      } else if (v.age > v.life) {
-        v.age += DT; // 長好了，站著燒一會兒
-        if (v.age > v.life + v.hold) v.fade = 0.001;
-      } else {
-        v.age += DT;
-        v.angle += (Math.sin(v.age * 5 + v.seed) * 1.2 + (Math.PI / 2 - v.angle) * 0.5) * DT;
-        const next = [tip[0] + Math.cos(v.angle) * v.speed * DT, tip[1] + Math.sin(v.angle) * v.speed * DT];
-        if (Math.hypot(next[0] - tip[0], next[1] - tip[1]) > 0) v.path.push(next);
-        if (v.path.length > 130) v.path.shift();
-        if (v.gen < 2 && vines.length < limit + 2 && Math.random() < DT * 0.9 * rate) {
-          vines.push({ path: [next], angle: v.angle + (Math.random() < 0.5 ? -1 : 1) * rand(0.45, 0.8), speed: v.speed * 0.85, age: 0, life: v.life * 0.7, hold: v.hold * 0.8, gen: v.gen + 1, seed: rand(0, 9), fade: 0, layer: Math.floor(rand(0, 4)) });
-        }
-        if (next[1] > 1.35 || Math.abs(next[0]) > 0.76) v.age = v.life + 0.001;
+    const many = Math.round(clamp(9 * rate, 5, 15));
+    state.blades ??= [];
+    const sow = (slot, born) => {
+      const at = many > 1 ? (slot / (many - 1)) * 2 - 1 : 0; // -1 最左、1 最右
+      return { slot, born, at: at + rand(-0.07, 0.07), high: rand(0.86, 1.14) * (1.3 - 0.62 * Math.abs(at) ** 1.3), bend: at * rand(0.75, 1.15) + rand(-0.12, 0.12), belly: rand(0.85, 1.2), grow: rand(1.3, 2), life: rand(3.4, 5.8), seed: rand(0, 90), layer: (slot * 3) % 4 };
+    };
+    while (state.blades.length < many) state.blades.push(sow(state.blades.length, T - 0.2 - ((state.blades.length * 0.618) % 1) * 3));
+    const tall = B('height', 1) * Math.min(1.1, 0.3 + 0.7 * vigor);
+    const spread = B('width', 1);
+    const strong = Math.sqrt(B('density', 1));
+    state.blades.forEach((v, k) => {
+      const age = T - v.born;
+      if (age > v.life + 1.2) {
+        state.blades[k] = sow(v.slot, T);
+        return;
       }
-      const alive = 1 - v.fade;
-      const step = Math.max(1, Math.floor(v.path.length / 36));
-      for (let k = 0; k < v.path.length; k += step) {
-        const u = k / v.path.length; // 越靠近枝頭越旺
-        put(v.path[k][0], v.path[k][1], (0.054 - 0.014 * u) * wide * (1 - v.gen * 0.14), ((0.36 + 0.3 * u) * alive * (0.55 + 0.75 * wave(T * 2.6 + k * 0.35 + v.seed * 9))) / wide ** 0.8, 0, 0.75, null, v.layer); // 枝上的火一段旺一段弱，像真的沿著樹枝燒
+      const g = 1 - (1 - clamp(age / v.grow)) ** 2.4; // 長到多高
+      const gone = clamp((age - v.life) / 1.2); // 從根部燒掉到哪裡
+      const n = Math.max(6, Math.round(46 * v.high * g));
+      const sway = 0.06 * Math.sin(T * 1.1 + v.seed) + 0.025 * Math.sin(T * 2.7 + v.seed * 2);
+      let x = v.at * 0.17 * spread;
+      let y = -0.012 * v.at * v.at;
+      const step = (v.high * tall * g) / n;
+      for (let i = 0; i <= n; i += 1) {
+        const u = i / n;
+        const angle = Math.PI / 2 - v.at * 0.2 - (v.bend * 1.05 * spread + sway * 2) * u ** 1.25; // 越往上彎得越多
+        const [c, d] = [Math.cos(angle), Math.sin(angle)];
+        x += c * step;
+        y += d * step;
+        const alive = gone > 0 ? clamp((u - gone * 1.1) / 0.14) : 1;
+        if (alive <= 0) continue;
+        const body = Math.sin(Math.PI * (0.1 + 0.9 * u) ** 0.8) ** 0.9; // 根細、腰寬、尖端收成一點
+        const size = (0.011 + 0.062 * body * v.belly * wide) * (0.45 + 0.55 * g);
+        const heat = strong * alive * (0.2 + 0.36 * wave(T * 1.6 + u * 5 + v.seed) + 0.22 * u + 0.5 * Math.exp(-(((1 - u) / 0.12) ** 2)) * (1 - g * 0.7));
+        put(x, y, size, heat, c * 0.7, d * 0.7, null, v.layer);
       }
-      if (v.fade === 0 && v.age < v.life) put(tip[0], tip[1], 0.058 * wide, 0.8, Math.cos(v.angle) * 0.4, Math.sin(v.angle) * 0.5, null, v.layer);
-    }
-    hearth({ w: 0.42, heat: 0.62, rise: 1.1, size: 0.12, n: 10 });
-    tongues({ w: 0.2, heat: 0.78, rise: 1.2, size: 0.13, pace: 0.8 });
+    });
+    hearth({ w: 0.42, heat: 0.42, rise: 0.8, size: 0.095, n: 12 });
     if (B('fireflies', 0)) embers(5, { w: 0.75, y: [0.1, 1.3], kind: 2, life: [2.5, 4.5], up: 0.05, size: [0.016, 0.026] });
-    embers(1.6, { w: 0.4 });
-    return { lift: 7, swirl: 8, wild: 4, stiff: 5, cool: 1.75, coolHot: 0.3, draft: [0.22, 0.5], stretch: 2.4, mottle: 1.6, drive: 9, thick: [0.95, 1.4] };
+    embers(1.4, { w: 0.4 });
+    return { lift: 2, swirl: 4, wild: 1.6, stiff: 1.4, drive: 16, cool: 2, coolHot: 0.24, draft: [0.06, 0.6], stretch: 1.2, mottle: 1, fiber: 0.5, thick: [0.98, 1.4], tone: [2.4, 1.4, 1.05], lean: [0, 0, 0, 0], hair: [0.9, 3, 1.5, 0.12] };
   }
 
   /** 星火：一小簇劈啪作響的火，不時「啪」地迸開一把火星，迸裂的地方火會炸一下。 */
@@ -344,239 +326,241 @@
   // ---------- 稀有火 ----------
   /** 虹焰：火本身帶著光譜，從紅的火根一路燒到紫的火尖，色帶慢慢往上爬。 */
   function rainbow() {
-    hearth({ w: 0.48, heat: 0.7, rise: 1.4, size: 0.145, n: 11 });
-    tongues({ w: 0.3, heat: 0.95, rise: 1.5, size: 0.155 });
-    for (let i = count(2.4, 'chip'); i > 0; i -= 1) burst(rand(-0.15, 0.15), rand(0.3, 0.9), 1, { speed: [0.4, 1], fan: 0.3, kind: 4, life: [0.7, 1.3], size: [0.012, 0.02] });
-    return { ...CAMP, mode: 2, cool: 1.3, hueSpeed: 0.1 * B('spectrum', 1), hueScale: 1.35, glow: 0.5 };
+    hearth({ w: 0.48, heat: 0.66, rise: 1.4, size: 0.135, n: 12 });
+    tongues({ w: 0.32, heat: 0.92, rise: 1.5, size: 0.15 });
+    embers(2.2, { w: 0.3, y: [0.3, 1] });
+    return { ...CAMP, mode: 2, cool: 1.2, hueSpeed: 0.1 * B('spectrum', 1), hueScale: 1.35, glow: 0.5, tone: [2.2, 1.12, 1.04], hair: [0.75, 3.2, 1, 0.34] };
   }
 
-  /** 霜晶火：又細又直的冷火；煙比空氣重，像乾冰一樣往下沉、在地上散開，火尖凝出冰晶。 */
+  /**
+   * 霜晶火：凍住的火。火長成一叢又細又直的尖刺，像冰針一樣一根一根往上刺；
+   * 每隔一陣，整把火會突然慢下來、幾乎凝住，邊緣結成亮亮的稜線，然後才化開、繼續往上流。
+   */
   function frost() {
-    hearth({ w: 0.24, heat: 0.7, rise: 1.6, size: 0.12, n: 8, lick: 0.6 });
-    tongues({ w: 0.15, heat: 0.85, rise: 1.7, size: 0.115, pace: 0.8 });
-    // 貼著地面往兩旁流的寒氣
-    for (const side of [-1, 1]) for (const u of [0.34, 0.6]) put(side * u, 0.06, 0.12, 0.1 * B('mist', 1) * (0.5 + wave(T * 1.1 + u * 9 + side * 4)), side * 0.4, 0, null, side < 0 ? 0 : 3);
-    const many = B('crystals', 1);
-    if (flakes.length < 15 * Math.max(1, many) && count(3.2 * many, 'crystal')) {
-      flakes.push({ kind: 'crystal', x: rand(-0.7, 0.7), y: rand(0.75, 1.55), vx: rand(-0.06, 0.06), vy: rand(0.05, 0.2), age: 0, life: rand(2.6, 4.2), size: rand(0.022, 0.03) + Math.random() ** 3 * 0.055, turn: rand(0, TAU), spin: rand(-0.8, 0.8), phase: rand(0, TAU) });
+    state.clock = (state.clock || 0) + REAL;
+    const sharp = B('crystals', 1);
+    const cycle = (state.clock % 7.4) / 7.4;
+    const still = clamp((cycle - 0.52) / 0.07) * clamp((0.9 - cycle) / 0.05); // 凍住的程度
+    state.slow = 1 - 0.93 * still;
+    if (still > 0.5 !== Boolean(state.frozen)) {
+      state.frozen = still > 0.5;
+      if (state.frozen) cue('freeze');
+      else for (const layer of [0, 1, 2, 3]) puff((layer - 1.5) * 0.12, 0.08, 0.1, 0.9, 0.2, 0, 1.6, layer); // 化開的那一下，火往上一湧
     }
+    const SPIKES = [[-0.2, 0.5, -0.78], [-0.15, 0.86, -0.42], [-0.1, 0.62, -0.24], [-0.05, 1.1, -0.13], [0.01, 1.36, 0.02], [0.06, 0.74, 0.12], [0.1, 1.02, 0.27], [0.15, 0.66, 0.5], [0.21, 0.44, 0.88]];
+    SPIKES.forEach(([home, high, slant], k) => {
+      const x = home * B('width', 1);
+      const long = high * B('height', 1) * (0.8 + 0.3 * wave(T * 0.5 + k * 7.7)) * Math.min(1.1, 0.25 + 0.75 * vigor);
+      const n = Math.max(10, Math.round(long * 44));
+      const beat = 0.72 + 0.5 * wave(T * 1.2 + k * 3.9);
+      for (let i = 0; i <= n; i += 1) {
+        const u = i / n;
+        const up = 0.02 + u * long;
+        put(x + slant * up, up, 0.07 * (1 - u) + 0.0085, (0.42 + 0.3 * u) * beat, slant * 0.8, 0.8, null, k % 4);
+      }
+    });
+    hearth({ w: 0.34, heat: 0.42, rise: 1.2, size: 0.1, n: 8, lick: 0.6 });
+    embers(1.2 + 2.4 * (sharp - 1), { w: 0.4, y: [0.2, 1], kind: 2, up: 0.25, size: [0.008, 0.015] });
     return {
-      lift: 8, swirl: 4, wild: 2.2, stiff: 11, cool: 1.15, coolHot: 0.1, draft: [0.75, 0.26], stretch: 3.4, mottle: 1, fill: 0.72, skin: 0.9, soot: 1.7 * Math.min(1.4, B('mist', 1)), smoke: 0.6 + 0.2 * B('mist', 1), mist: 0.95, smokeLift: 0, fall: [0.26, 0.42], smokeFade: 0.6 / Math.max(1, B('mist', 1) * 0.7),
-      floor: toV(-0.16), glow: 0.5, bed: 0.3, detail: 0.01
+      lift: 2.4, swirl: 1, wild: 0.5 + 0.8 * (sharp < 1 ? 1 : 0), stiff: 2.4, drive: 18, cool: 2.2, coolHot: 0.2, draft: [0.2, 0.6], stretch: 1, mottle: 0.6, fill: 0.72 + 0.16 * still, skin: 0.95 + 0.9 * still, soot: 0.1, smoke: 0.1, glow: 0.5 + 0.3 * still, bed: 0.5, fiber: 0.5, lean: [0, 0, 0, 0],
+      exposure: 1.02 + 0.16 * still, tone: [2.4, 1.3, 1.06], hair: [(0.9 + 0.5 * still) * Math.sqrt(sharp), 5.4, 0.42, 0.07]
     };
   }
 
-  /** 雷脈火：火裡帶電，電弧在火面上亂竄，每隔一會兒劈下一道雷，火被劈得炸開。 */
+  /**
+   * 雷脈火：火自己像雷一樣竄。火脈順著曲曲折折的路一瞬間從炭裡劈到火尖，沿路燒起來，再化成一縷一縷的火飄散；
+   * 兩道雷之間，火身上不斷有細小的火脈竄出去。
+   */
   function thunder() {
-    hearth({ w: 0.44, heat: 0.66, rise: 1.6, size: 0.138, n: 10 });
-    tongues({ w: 0.27, heat: 0.92, rise: 1.7, size: 0.145, pace: 1.4 });
-    for (let i = count(7 * B('arcs', 1), 'arc'); i > 0; i -= 1) {
-      const x = rand(-0.26, 0.26);
-      const y = rand(0.1, 0.85);
+    hearth({ w: 0.44, heat: 0.56, rise: 1.4, size: 0.12, n: 12 });
+    tongues({ w: 0.28, heat: 0.76, rise: 1.5, size: 0.13, pace: 1.4 });
+    state.veins ??= [];
+    for (let i = count(5 * B('arcs', 1), 'arc'); i > 0; i -= 1) {
+      const x = rand(-0.2, 0.2);
+      const y = rand(0.12, 0.8);
       const side = x < 0 ? -1 : 1;
-      arcs.push(bolt(x, y, x + side * rand(0.14, 0.42), y + rand(-0.12, 0.34), 0.09, rand(0.09, 0.2), 0.011));
+      state.veins.push({ ...bolt(x, y, x + side * rand(0.16, 0.42), y + rand(0, 0.36), 0.09), age: 0, life: rand(0.12, 0.22), size: 0.015, heat: 1.5, layer: Math.floor(rand(0, 4)) });
     }
-    state.strike ??= T + 1;
+    state.strike ??= T + 0.9;
     if (T >= state.strike) {
       const big = B('boltSize', 1);
-      const x = rand(-0.12, 0.12);
-      const top = [rand(-0.5, 0.5) * big, 1.62];
-      arcs.push(bolt(top[0], top[1], x, 0.05, 0.2 * big, 0.3 * Math.sqrt(big), 0.02 * big));
-      for (let k = 0; k < (big > 1.2 ? 4 : 2); k += 1) {
-        const u = rand(0.25, 0.7);
-        const from = [top[0] + (x - top[0]) * u, top[1] + (0.05 - top[1]) * u];
-        arcs.push(bolt(from[0], from[1], from[0] + rand(-0.55, 0.55), from[1] - rand(0.1, 0.4), 0.1, 0.24, 0.01));
+      const foot = rand(-0.1, 0.1);
+      const top = [rand(-0.45, 0.45) * Math.min(1.3, big), 1.4];
+      const main = bolt(foot, 0.03, top[0], top[1], 0.3);
+      state.veins.push({ ...main, age: 0, life: 0.13, size: 0.026 * Math.sqrt(big), heat: 3.4, layer: 3 }, { ...main, age: 0, life: 0.13, size: 0.026 * Math.sqrt(big), heat: 2, layer: 2 });
+      for (let k = 0; k < (big > 1.2 ? 6 : 4); k += 1) {
+        const from = main.points[Math.floor(rand(0.25, 0.85) * (main.points.length - 1))];
+        const side = Math.random() < 0.5 ? -1 : 1;
+        state.veins.push({ ...bolt(from[0], from[1], from[0] + side * rand(0.2, 0.55), from[1] + rand(0.08, 0.36), 0.14), age: 0, life: 0.1, size: 0.017, heat: 2.6, layer: k % 3 });
       }
+      state.since = 0;
       state.hit = T;
-      state.strike = T + rand(2, 3) / B('strikes', 1);
-      puff(x, 0.1, 0.3 * Math.sqrt(big), 1.6, 0.14, 0, 1.6);
-      push(x, 0.1, 0, 1.6 * big, 0.36);
-      burst(x, 0.06, Math.round(26 * big), { speed: [0.9, 2.4], fan: 0.5, life: [0.4, 0.9] });
+      state.strike = T + rand(1.9, 2.9) / B('strikes', 1);
+      puff(foot, 0.08, 0.22 * Math.sqrt(big), 1.4, 0.14, 0, 1.8);
+      push(foot, 0.1, 0, 1.4 * big, 0.36);
+      burst(foot, 0.06, Math.round(22 * big), { speed: [0.9, 2.4], fan: 0.46, life: [0.4, 0.9], size: [0.009, 0.017] });
       cue('thunder', { size: big });
     }
-    const flash = state.hit === undefined ? 0 : Math.max(0, 1 - (T - state.hit) / 0.3);
-    return { ...CAMP, lift: 10, swirl: 9, wild: 6, cool: 1.25, glow: 0.62 + flash * 1.1, exposure: 1.05 + flash * 0.4, flash };
-  }
-
-  // ---------- 液態的火 ----------
-  const COLS = 96;
-  const colX = (i) => i / 45.238 - 1.05;
-  /**
-   * 一盆液體：手機一傾，液面跟著斜，來回晃幾下才平；東西掉進去會起漣漪，漣漪碰到鐵環會彈回來。
-   * 液面用「液體自己的座標」算（y 永遠朝真正的上方），world() 再轉回畫面上。
-   */
-  function pool() {
-    const now = state.pool ??= { rip: new Float32Array(COLS), vel: new Float32Array(COLS), high: new Float32Array(COLS), drops: [], angle: 0, spin: 0, fill: 0, drift: 0 };
-    const want = Math.atan2(tilt[0], Math.max(0.2, tilt[1]));
-    now.spin += (-34 * (now.angle - want) - 2.1 * now.spin) * DT;
-    now.angle = clamp(now.angle + now.spin * DT, -0.75, 0.75);
-    now.fill += (1 - now.fill) * (1 - Math.exp(-DT * 2.2));
-    // 漣漪跑得快，一步不能太大：手機跟不上、一格拖到 0.05 秒時，也要切得夠細，不然液面會抖成一排鋸齒
-    const steps = Math.max(1, Math.ceil(DT / 0.0085));
-    for (let step = 0; step < steps; step += 1) {
-      const dt = DT / steps;
-      for (let i = 0; i < COLS; i += 1) {
-        const a = now.rip[Math.max(0, i - 1)];
-        const b = now.rip[Math.min(COLS - 1, i + 1)];
-        now.vel[i] = (now.vel[i] + (a + b - 2 * now.rip[i]) * 1900 * dt) * (1 - 1.5 * dt);
+    // 劈下去的那一瞬間，火的時間幾乎停住：看得清楚那條火脈，然後才化開
+    state.since = (state.since ?? 9) + REAL;
+    state.slow = state.since > 0.06 && state.since < 0.6 ? 0.07 + 0.93 * clamp((state.since - 0.3) / 0.3) ** 2 : 1;
+    for (const v of state.veins) {
+      v.age += DT;
+      const k = 1 - v.age / v.life;
+      if (k <= 0) continue;
+      const blink = 0.62 + 0.38 * Math.sin(v.age * 95); // 雷不是一直亮著，是抖著亮
+      for (let i = 1; i < v.points.length; i += 1) {
+        const [a, b] = [v.points[i - 1], v.points[i]];
+        const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.02));
+        for (let j = 0; j < n; j += 1) put(a[0] + ((b[0] - a[0]) * j) / n, a[1] + ((b[1] - a[1]) * j) / n, v.size, v.heat * k * blink, 0, 0.1, null, v.layer);
       }
-      for (let i = 0; i < COLS; i += 1) now.rip[i] = clamp(now.rip[i] + now.vel[i] * dt, -0.12, 0.12);
     }
-    now.world = (x, y) => [x * Math.cos(now.angle) + y * Math.sin(now.angle), y * Math.cos(now.angle) - x * Math.sin(now.angle)];
-    now.height = (x) => {
-      const f = clamp((x + 1.05) * 45.238, 0, COLS - 1.001);
-      const k = Math.floor(f);
-      return now.high[k] + (now.high[k + 1] - now.high[k]) * (f - k);
-    };
-    /** 在 x 的地方往下壓一把（或往上頂）。 */
-    now.dent = (x, power, wide = 0.05) => {
-      for (let i = 0; i < COLS; i += 1) now.vel[i] -= power * Math.exp(-(((colX(i) - x) / wide) ** 2));
-    };
-    /** 火珠：被拋出去，掉回來時融進液面、濺起漣漪。 */
-    now.throw = (x, y, vx, vy, r) => {
-      if (now.drops.length < 14) now.drops.push({ x, y, vx, vy, r, age: 0 });
-    };
-    now.stepDrops = (sag = 0) => {
-      for (const d of now.drops) {
-        d.age += DT;
-        d.vy -= 3.1 * DT;
-        d.x += d.vx * DT;
-        d.y += d.vy * DT;
-        const [wx, wy] = now.world(d.x, d.y);
-        put(wx, wy + CENTER, d.r * 1.15, 0.5, ...now.world(d.vx, d.vy));
-        if (d.vy < 0 && d.y < now.height(d.x) - d.r * (0.4 + sag)) {
-          d.gone = true;
-          now.dent(d.x, 0.35 + d.r * 9 * Math.min(1.6, -d.vy), 0.03 + d.r);
-          if (type === 'dawn') cue('drip', { size: 0.6 + d.r * 14 });
-          if (d.r > 0.02) burst(...now.world(d.x, now.height(d.x) + 0.02).map((v, i) => v + (i ? CENTER : 0)), 3, { speed: [0.4, 0.9], fan: 0.3, life: [0.35, 0.7] });
-        }
-      }
-      now.drops = now.drops.filter((d) => !d.gone && d.age < 3 && d.x * d.x + d.y * d.y < 1.3);
-    };
-    now.dropValues = () => {
-      const values = new Float32Array(56);
-      now.drops.slice(0, 14).forEach((d, i) => values.set([d.x, d.y, d.r * clamp(d.age / 0.08)], i * 4));
-      return values;
-    };
-    return now;
+    state.veins = state.veins.filter((v) => v.age < v.life);
+    const flash = state.hit === undefined ? 0 : Math.max(0, 1 - (T - state.hit) / 0.3);
+    return { ...CAMP, lift: 9.5, swirl: 9, wild: 6, cool: 1.35, glow: 0.55 + flash * 0.9, exposure: 1.02 + flash * 0.25, flash: flash * 0.7, tone: [2.4, 1.45, 1.04], hair: [0.6, 3.4, 1, 0.34] };
   }
 
   /**
-   * 潮汐火：鐵環裡是一整盆液態的火。漲潮時一道一道火浪湧過來，浪頭往前捲、摔碎成火珠；
-   * 退潮時液面沉下去、慢慢晃。手機一傾，火跟著倒向一邊。
+   * 潮汐火：火自己就是潮水。漲潮時一道一道火浪從左邊湧過來，越湧越高、往前捲、碎開；
+   * 退潮時整片伏下來，貼著炭輕輕晃。手機一傾，火就往低的那一邊湧。
    */
   function tide() {
-    const sea = pool();
     const swing = 0.5 - 0.5 * Math.cos((T / 11) * TAU + 0.9);
     const flood = swing * swing * (3 - 2 * swing);
     const tall = B('waves', 1);
-    const level = -0.98 + sea.fill * Math.min(1, vigor + 0.1) * (0.56 + 0.32 * flood + B('depth', 0));
-    sea.drift += DT * (0.2 + 0.5 * flood);
-    // 一道一道的大浪：從左邊起、越來越高、往前傾，過了中間就捲下來摔碎
-    state.next ??= 0.2;
+    const slosh = state.slosh ??= { a: 0, v: 0 };
+    const want = clamp(-tilt[0] / Math.max(0.3, tilt[1]), -0.8, 0.8);
+    for (const p of pokes) slosh.v += clamp(p.vx * SPAN, -2, 2) * 0.3;
+    slosh.v += (-15 * (slosh.a - want) - 1.6 * slosh.v) * DT;
+    slosh.a = clamp(slosh.a + slosh.v * DT, -0.9, 0.9);
+    const full = Math.min(1.1, vigor);
+    const base = (0.09 + 0.15 * flood + B('depth', 0) * 0.6) * full;
+    state.next ??= 0.1;
     state.waves ??= [];
-    if (T > state.next && flood > 0.22) {
-      state.waves.push({ x: -1.5, high: rand(0.8, 1.1), broke: false });
-      state.next = T + rand(2.1, 2.9);
+    if (T > state.next && flood > 0.12) {
+      state.waves.push({ x: -1.5, high: rand(0.88, 1.12), far: (state.turn = 1 - (state.turn || 0)) });
+      state.next = T + rand(1.2, 1.6);
     }
-    let lean = 0;
     for (const w of state.waves) {
-      w.x += DT * (0.62 + 0.3 * flood);
-      const grow = clamp((w.x + 1.2) / 0.9) ** 1.3;
-      const fall = clamp((w.x - 0.3) / 0.5);
-      w.amp = 0.36 * tall * w.high * (0.35 + 0.65 * flood) * grow * (1 - fall) ** 1.4;
-      w.ripe = clamp((w.x + 0.55) / 0.7) * (1 - fall);
-      lean = Math.max(lean, w.ripe * clamp(w.amp / 0.2));
-      if (w.x > 0.12 && !w.broke) {
+      w.x += DT * (0.5 + 0.26 * flood) * (w.far ? 0.86 : 1);
+      const grow = clamp((w.x + 1.3) / 1.1) ** 1.1;
+      const fall = clamp((w.x - 0.3) / 0.55);
+      w.amp = 0.6 * tall * w.high * (0.3 + 0.7 * flood) * grow * (1 - fall) ** 1.2 * full * (w.far ? 0.8 : 1);
+      w.curl = clamp((w.x + 0.5) / 0.75) * (1 - clamp((w.x - 0.42) / 0.25)); // 浪頭捲到多少
+      if (w.x > 0.32 && !w.broke) {
         w.broke = true;
-        state.spill = 0.75;
-        state.spillFrom = w;
-        cue('surf', { size: clamp(w.amp / 0.3, 0.3, 1.2) });
+        if (!w.far) cue('surf', { size: clamp(w.amp / 0.36, 0.3, 1.2) });
+        burst(w.x + 0.24, 0.12 + w.amp * 0.4, Math.round(24 * B('spray', 1) * clamp(w.amp / 0.3)), { speed: [0.5, 1.7], fan: 0.3, aim: 1.05, life: [0.5, 1.2], size: [0.008, 0.016] });
       }
     }
-    state.waves = state.waves.filter((w) => w.x < 0.85);
-    const chop = 0.014 + 0.02 * flood * tall;
-    for (let i = 0; i < COLS; i += 1) {
-      const x = colX(i);
-      let y = level + sea.rip[i] + chop * (Math.sin(x * 6.1 - T * 2.3) + 0.6 * Math.sin(x * 10.7 - T * 3.4 + 1) + 0.35 * Math.sin(x * 17 + T * 1.9));
+    state.waves = state.waves.filter((w) => w.x < 0.95);
+    const chop = (0.01 + 0.014 * flood) * Math.sqrt(tall);
+    /** 這個位置的火有多高、其中多少是往前進的浪、浪頭往前傾多少。 */
+    const surface = (x, far) => {
+      const flat = base * (far ? 1.15 : 1) + slosh.a * x * 0.42 + chop * (Math.sin(x * 6.1 - T * 2.3 + far * 2) + 0.6 * Math.sin(x * 10.7 - T * 3.4 + 1));
+      let swell = 0;
+      let lean = 0;
       for (const w of state.waves) {
+        if (w.far !== far) continue;
         const u = x - w.x;
-        y += w.amp * (u < 0 ? Math.exp(-((u / 0.46) ** 2)) : Math.exp(-((u / 0.17) ** 2))) - w.amp * 0.24 * Math.exp(-(((u - 0.42) / 0.2) ** 2));
+        const k = u < 0 ? Math.exp(-((u / 0.44) ** 2)) : Math.exp(-((u / 0.14) ** 2));
+        swell += w.amp * k;
+        lean += 0.42 * w.amp * w.curl * k * k * k;
       }
-      sea.high[i] = y;
-    }
-    const hook = 4.4 * lean;
-    const over = (y) => { // 浪頭往前傾多少（和 fire-sim.js 的 sea 一致）
-      const q = Math.max(0, y - level - 0.05);
-      return 0.3 * (1 - Math.exp((-hook * q * q * (1 + 1.6 * q)) / 0.3));
+      return [Math.max(0.03, flat) + swell, swell, lean];
     };
-    // 浪頭摔碎：沿著浪尖甩出火珠
-    if (state.spill > 0) {
-      state.spill -= DT;
-      const w = state.spillFrom;
-      for (let k = count(20 * B('spray', 1), 'spill'); k > 0; k -= 1) {
-        const x = w.x + rand(-0.12, 0.05);
-        const y = sea.height(x);
-        sea.throw(x + over(y) + 0.02, y - 0.01, rand(0.3, 1.5), rand(0.2, 1.35), 0.01 + 0.026 * Math.random() ** 1.6);
-        burst(...sea.world(x + over(y), y).map((v, i) => v + (i ? CENTER : 0)), 2, { speed: [0.5, 1.4], fan: 0.28, aim: 0.9, life: [0.5, 1] });
+    const inside = (x, y) => x * x + (y - CENTER) ** 2 < 0.9;
+    for (let far = 0; far < 2; far += 1) {
+      const dim = far ? 0.75 : 1; // 融合火：前面的浪是一把火，後面的浪是另一把
+      const layer = far ? 0 : 2;
+      // 浪的身體：鋪滿一層流動的火絲（浪前往上、浪裡往前）
+      for (let j = 0; j < 20; j += 1) {
+        const x = -0.95 + (j + 0.25 + far * 0.5) * 0.1;
+        const [top, swell, lean] = surface(x, far);
+        const bed = -0.13 * x * x - 0.04;
+        for (let y = top - 0.07; y > bed; y -= 0.095) {
+          const u = clamp((y - bed) / Math.max(0.1, top - bed));
+          const px = x + lean * u * u * u;
+          if (!inside(px, y)) continue;
+          put(px, y, 0.125, (0.1 + 0.2 * wave(T * 0.7 + j * 0.9 + y * 7 + far * 9) + 0.22 * swell * u) * dim * (0.6 + 0.4 * flood), 0.1 + 0.35 * flood + 1.9 * swell * u, 0.04 + 0.5 * swell * u, far, layer + (j % 2));
+        }
       }
-      if (Math.random() < DT * 9) sea.dent(w.x + 0.3, 0.5, 0.06);
-    }
-    sea.stepDrops();
-    // 整片液面都在燒：平的地方是矮矮一排火，浪尖的火最旺、被風往後拉
-    const points = 92;
-    for (let j = 0; j <= points; j += 1) {
-      const u = (j / points) * 1.86 - 0.93;
-      const far = j % 3 === 0; // 後面那一道液面上的火
-      const y = far ? level + 0.07 + (sea.height(u * 0.8 + 0.16) - level) * 0.5 : sea.height(u);
-      const x = far ? u : u + over(y);
-      if (x * x + y * y > 0.84) continue;
-      const front = !far && sea.height(u + 0.05) < y - 0.012 ? 0.45 : 1; // 浪頭捲下來的那一面火小一點，看得到浪捲的樣子
-      const crest = clamp((y - level) / 0.24) * front;
-      const lick = wave(T * 2.3 + j * 0.83) * wave(T * 1.1 + j * 0.31 + 20);
-      const heat = (0.32 + 0.36 * flood + 1.25 * crest) * (0.34 + 2 * lick) * (far ? 0.8 : front);
-      const at = sea.world(x, y + 0.012);
-      const go = sea.world(0.3 * flood + 0.3 * crest, 0.7 + 0.7 * crest);
-      put(at[0], at[1] + CENTER, 0.044 + 0.018 * crest, heat, go[0], go[1], null, far ? (j % 2) : 2 + (j % 2));
-      if (crest > 0.3) put(at[0], at[1] + CENTER, 0.034, heat * crest * 1.1, go[0], go[1] * 1.1, null, far ? 1 - (j % 2) : 3 - (j % 2)); // 火心
-    }
-    if (flood > 0.4 && Math.random() < DT * 2.2 * B('spray', 1)) {
-      const x = rand(-0.7, 0.7);
-      burst(...sea.world(x, sea.height(x)).map((v, i) => v + (i ? CENTER : 0)), 2, { speed: [0.4, 1], fan: 0.3, life: [0.5, 1] });
+      // 浪面：一道亮亮的火沿著浪的形狀燒，浪尖最旺
+      for (let j = 0; j <= 84; j += 1) {
+        const x = -0.95 + (j / 84) * 1.9;
+        const [y, swell, lean] = surface(x, far);
+        const [y2, , lean2] = surface(x + 0.02, far);
+        const [dx, dy] = [0.02 + lean2 - lean, y2 - y];
+        const d = Math.hypot(dx, dy) || 1;
+        if (!inside(x + lean, y)) continue;
+        const lick = wave(T * 2.2 + j * 0.5 + far * 40);
+        const crest = clamp(swell / 0.16);
+        const low = 0.1 + 1.15 * lick * lick * wave(T * 1.3 + j * 0.21 + far * 11); // 平的地方：一小簇一小簇，有高有低
+        put(x + lean, y - 0.012 - 0.05 * (1 - crest) * (1 - lick), 0.03 + 0.014 * lick, (low * (1 - crest) + (0.42 + 0.4 * lick + 1.2 * swell) * crest) * dim, (dx / d) * (0.4 + 2 * swell), (dy / d) * (0.4 + 2 * swell) + (0.3 + 0.35 * (1 - crest)) * lick, far, layer + (crest > 0.3 ? 1 : j % 2));
+      }
+      // 浪頭：從浪尖往前捲下來的那一道
+      for (const w of state.waves) {
+        if (w.far !== far || w.curl < 0.08 || w.amp < 0.1) continue;
+        const [top, , lean] = surface(w.x, far);
+        const r = 0.04 + 0.34 * w.amp;
+        const [cx, cy] = [w.x + lean + 0.02, top - r - 0.01];
+        const n = 26;
+        for (let i = 0; i <= n * w.curl; i += 1) {
+          const u = i / n;
+          const a = Math.PI / 2 - u * 4.1;
+          const q = r * (1 - 0.5 * u);
+          put(cx + Math.cos(a) * q * 1.12, cy + Math.sin(a) * q, 0.034 * (1 - 0.45 * u), (1.2 - 0.75 * u) * dim, Math.sin(a) * 1.3 + 0.25, -Math.cos(a) * 1.3, far, layer + 1);
+        }
+        for (let i = count(22 * B('spray', 1) * w.curl * w.amp, 'lip'); i > 0; i -= 1) fly(cx + r + rand(-0.06, 0.04), top - rand(0, 0.08), rand(0.4, 1.3), rand(0.1, 0.9), rand(0.5, 1.1), rand(0.007, 0.014));
+      }
     }
     return {
-      lift: 9, draft: [0.3, 0.8], stretch: 2.6, swirl: 8, wild: 5.4, stiff: 2.6, wind: [-1.8 * flood, 0], cool: 1.7, thick: [1, 1.5], tone: [2.5, 1.3, 1.08], coolHot: 0.2, fiber: 0.6, soot: 0.1, smoke: 0.1, bed: 0, root: 0, glow: 0.6, depth: [0.8, 0.9, 1, 1],
-      aura: 0.7, scene: ['sea', { uSurf: sea.high.slice(), uDrop: sea.dropValues(), uFlow: [level, sea.angle, sea.drift, hook], uFlood: flood }]
+      lift: 2.1, draft: [0.03, 0.9], stretch: 1, swirl: 4, wild: 1.5, stiff: 0.6, drive: 17, wind: [0, 0], cool: 1.9, coolHot: 0.26, fiber: 0.3, soot: 0.1, smoke: 0.1, bed: 0.75, root: 0.03, glow: 0.55, aura: 1, mottle: 0.9, lean: [0, 0, 0, 0],
+      thick: [1, 1.45], tone: [2.3, 1.4, 1.04], depth: [0.5, 0.62, 0.95, 1.05], veil: 0.5, hair: [1, 2.6, 1.7, 0.2]
     };
   }
 
-  /** 月輪火：火沿著月亮被照亮的那一側燒，隨著盈虧慢慢繞一圈。 */
+  /** 月輪火：火自己燒成一輪月亮。亮的那一側是滿滿流動的火絲，暗的那一側只剩一圈細細的火；慢慢地盈，慢慢地虧。 */
   function moon() {
-    const phase = (T / 14) % 1;
+    const phase = (T / 16 + 0.16) % 1;
     const ease = (x) => (1 - Math.cos(Math.PI * x)) / 2;
-    let reach = phase < 0.5 ? ease(phase * 2) : 1 - ease((phase - 0.5) * 2);
     const fullness = B('fullness', 1);
+    let reach = phase < 0.5 ? ease(phase * 2) : 1 - ease((phase - 0.5) * 2);
     reach = fullness >= 1 ? 1 - (1 - reach) ** fullness : reach * fullness;
-    const r = 0.5;
-    const at = [0, -0.04];
-    const shadow = (phase < 0.5 ? -1 : 1) * reach * r * 2.25;
-    const n = 124;
+    const r = 0.5 * Math.min(1.08, 0.35 + 0.65 * vigor);
+    const cy = CENTER + 0.03;
+    const shadow = (phase < 0.5 ? -1 : 1) * (0.2 + reach * 1.95) * r; // 影子圓的圓心：移開多少，就露出多少
+    const litAt = (x, y) => clamp((Math.hypot(x - shadow, y) - r * 0.97) / (r * 0.12));
     let litPart = 0;
+    // 月面：鋪滿一層火，繞著月亮慢慢流
+    for (let ring = 0; ring < 5; ring += 1) {
+      const q = r * (0.05 + ring * 0.2);
+      const n = ring ? ring * 7 : 1;
+      for (let i = 0; i < n; i += 1) {
+        const a = (i / n) * TAU + ring * 0.7 + T * 0.1;
+        const [c, d] = [Math.cos(a), Math.sin(a)];
+        const lit = litAt(c * q, d * q);
+        litPart += lit / 71;
+        if (lit <= 0.01) continue;
+        const beat = wave(T * 0.6 + i * 1.7 + ring * 5);
+        const go = 0.2 + 0.6 * (ring / 4);
+        put(c * q, cy + d * q, 0.15, lit * (0.12 + 0.34 * beat * beat), -d * go, c * go, null, (i + ring) % 3);
+      }
+    }
+    // 月緣：一圈穩穩的細火；亮的那一側旺，火舌貼著弧線往上舔
+    const n = 132;
     for (let i = 0; i < n; i += 1) {
       const a = (i / n) * TAU;
-      const x = Math.cos(a) * r;
-      const y = Math.sin(a) * r;
-      const lit = clamp((Math.hypot(x - shadow, y) - r * 0.94) / (r * 0.16));
-      litPart += lit / n;
-      const flick = wave(T * 2.2 + i * 0.6);
-      const heat = lit * (0.34 + 0.7 * flick ** 1.4) * (0.72 + 0.28 * Math.sin(a));
-      put(at[0] + x, at[1] + y + CENTER, 0.034 + 0.016 * flick, heat, Math.cos(a) * 0.3, Math.sin(a) * 0.2 + 0.3);
-      put(at[0] + x, at[1] + y + CENTER, 0.024, lit * 0.6, Math.cos(a) * 0.1, Math.sin(a) * 0.1, null, 3);
+      const [c, d] = [Math.cos(a), Math.sin(a)];
+      const lit = litAt(c * r, d * r);
+      const flick = wave(T * 2 + i * 0.6);
+      put(c * r, cy + d * r, 0.022 + 0.012 * lit, 0.1 + lit * (0.5 + 0.6 * flick ** 1.4), -d * 0.5 + c * 0.12, c * 0.5 + d * 0.12 + 0.12 * lit, null, 3);
+      if (lit > 0.4 && d > -0.2) put(c * r, cy + d * r, 0.03, lit * 0.55 * flick * flick * (0.5 + 0.5 * d), c * 0.25, 0.4, null, i % 2);
     }
-    embers(1.5 + 2 * litPart, { w: 0.55, y: [0.2, 1.1] });
+    embers(1 + 1.6 * litPart, { w: 0.5, y: [0.5, 1.1], kind: 2, up: 0.2 });
     return {
-      lift: 6.5, draft: [0.3, 0.6], stretch: 3.2, swirl: 6, wild: 4, stiff: 4, cool: 1.75, coolHot: 0.2, fiber: 0.5, soot: 0.3, bed: 0, root: 0, glow: 0.5,
-      aura: 0.7, scene: ['moon', { uMoonAt: [at[0], at[1], r, shadow], uLit: litPart }]
+      lift: 2.4, draft: [0.08, 0.6], stretch: 1, swirl: 6, wild: 1.5, stiff: 1.6, drive: 14, cool: 1.8, coolHot: 0.24, fiber: 0.3, soot: 0.15, bed: 0.6, root: 0, glow: 0.62, aura: 1.2, mottle: 0.9, lean: [0, 0, 0, 0],
+      thick: [0.95, 1.45], tone: [2.3, 1.3, 1.05], hair: [1.1, 2.6, 1.6, 0.16]
     };
   }
 
@@ -670,54 +654,79 @@
       }
     }
     if (alive > 0.5) embers(4, { w: 0.7, y: [0.4, 1.2] });
-    return { lift: 2.6, stretch: 0, swirl: 7, wild: 1.8, stiff: 2, cool: 2.1, coolHot: 0.3, drive: 15, soot: 0.25, root: 0, bed: 0.7, mottle: 0.8, fiber: 0.35, silk: 0.014, glow: 0.8, thick: [1.05, 1.4] };
+    return { lift: 2.6, stretch: 0, swirl: 7, wild: 1.8, stiff: 2, cool: 2.1, coolHot: 0.3, drive: 15, soot: 0.25, root: 0, bed: 0.7, mottle: 0.8, fiber: 0.35, silk: 0.008, glow: 0.8, thick: [1.05, 1.4], hair: [0.42, 3.4, 4.6, 0.03] };
   }
 
-  /** 櫻吹雪火：粉色的火被風一陣陣吹斜，火尖剝落成花瓣狀的餘燼，滿場飄。 */
+  /** 櫻吹雪火：粉色的火被風一陣陣吹斜，火尖剝落成一小片一小片的火，像花瓣一樣翻著、飄著，燒完就散了。 */
   function sakura() {
     const g = (Math.sin(T * 0.72) * 0.6 + Math.sin(T * 1.9 + 1.3) * 0.32 + (wave(T * 0.7) - 0.5) * 0.5) * B('gust', 1);
-    state.gust = g;
-    hearth({ w: 0.48, heat: 0.68, rise: 1.2, size: 0.14, lean: g * 0.3, n: 12 });
-    tongues({ w: 0.32, heat: 0.86, rise: 1.3, size: 0.155, pace: 0.8 });
+    hearth({ w: 0.5, heat: 0.66, rise: 1.5, size: 0.125, lean: g * 0.3, n: 13, on: [0, 1, 2] });
+    tongues({ w: 0.34, heat: 0.84, rise: 1.7, size: 0.145, pace: 0.8, on: [0, 1, 2] });
     const many = B('petals', 1);
-    if (flakes.length < 34 * Math.max(1, many)) {
-      for (let i = count(7 * many, 'petal'); i > 0; i -= 1) {
-        flakes.push({ kind: 'petal', x: rand(-0.25, 0.25) + g * 0.2, y: rand(0.5, 1.35), vx: g * 0.6 + rand(-0.2, 0.2), vy: rand(0.1, 0.4), age: 0, life: rand(3, 5), size: rand(0.045, 0.078), turn: rand(0, TAU), spin: rand(-1.6, 1.6), phase: rand(0, TAU), flip: rand(1.5, 3.2) });
+    state.petals ??= [];
+    for (let i = count(11 * many, 'petal'); i > 0 && state.petals.length < 38 * Math.max(0.6, many); i -= 1) {
+      state.petals.push({ x: rand(-0.24, 0.24) + g * 0.16, y: rand(0.42, 1.25), vx: g * 0.4 + rand(-0.45, 0.45), vy: rand(0.15, 0.5), age: 0, life: rand(2.4, 4.4), size: rand(0.03, 0.05), turn: rand(0, TAU), spin: rand(-1.8, 1.8), seed: rand(0, 9) });
+    }
+    for (const f of state.petals) {
+      f.age += DT;
+      f.turn += (f.spin + 1.2 * Math.sin(f.seed + f.age * 2)) * DT;
+      f.vx += (g * 0.55 + 0.3 * Math.sin(f.seed + f.age * 2.3) - f.vx) * DT * 1.6;
+      f.vy += (-0.1 + 0.2 * Math.cos(f.seed * 2 + f.age * 1.9) - f.vy) * DT * 1.1;
+      f.x += f.vx * DT;
+      f.y += f.vy * DT;
+      const k = f.age / f.life;
+      const fade = clamp(k / 0.1) * clamp((1 - k) / 0.4);
+      // 一小片彎彎的火：中間寬、兩頭尖；翻面的時候變窄
+      const wide = 0.4 + 0.6 * Math.abs(Math.cos(f.turn * 0.7 + f.seed));
+      for (let j = -2; j <= 2; j += 1) {
+        const u = j / 2;
+        const a = f.turn + u * 0.7;
+        put(f.x + Math.cos(a) * u * f.size * 0.95, f.y + Math.sin(a) * u * f.size * 0.95, f.size * (0.72 - 0.42 * u * u) * wide, 1.3 * fade * (1 - 0.3 * u * u), f.vx, f.vy, null, 3);
       }
     }
-    return { ...CAMP, lift: 9, stiff: 3.4, wild: 5, cool: 1.15, draft: [0.66, 0.46], wind: [g * 4.2, 0], soot: 0.2, glow: 0.8, thick: [0.86, 1.4], tone: [2.7, 1.7, 1.12] };
+    state.petals = state.petals.filter((f) => f.age < f.life && f.y > 0 && Math.abs(f.x) < 1.05 && f.x * f.x + (f.y - CENTER) ** 2 < 1.1);
+    return { ...CAMP, air: [1, 1, 1, 0.06], chill: [1, 1, 1, 2.4], lift: 8, stiff: 3.2, wild: 4.4, cool: 1.25, coolHot: 0.2, draft: [0.68, 0.44], wind: [g * 3.6, 0], soot: 0.15, glow: 0.7, thick: [0.82, 1.25], tone: [2.4, 1.7, 1.06], hair: [0.75, 3, 1.1, 0.26] };
   }
 
-  /** 星河火：一座斜斜旋轉的火星系，火沿著兩條旋臂燒，邊緣甩出星點。 */
+  /** 星河火：火捲成一座斜斜旋轉的星系。兩條旋臂是被轉動拉長的火絲，越往外越細，散成點點火星。 */
   function galaxy() {
     const spin = B('spin', 1);
-    const size = 0.92 * Math.min(1.1, B('funnel', 1) ** 0.4);
-    const tilt = 0.52;
-    state.angle = (state.angle ?? 0) + DT * 0.85 * spin;
-    const [ca, sa] = [Math.cos(-0.32), Math.sin(-0.32)];
+    const size = 0.86 * Math.min(1.06, B('funnel', 1) ** 0.4) * Math.min(1.08, 0.4 + 0.6 * vigor);
+    const flat = 0.56; // 斜著看，壓扁多少
+    state.angle = (state.angle ?? 0) + DT * 0.95 * spin;
+    const [ca, sa] = [Math.cos(-0.3), Math.sin(-0.3)];
     const place = (r, a) => {
       const qx = Math.cos(a) * r * size;
-      const qy = Math.sin(a) * r * size * tilt;
+      const qy = Math.sin(a) * r * size * flat;
       return [ca * qx - sa * qy, sa * qx + ca * qy];
     };
-    for (let arm = 0; arm < 2; arm += 1) {
-      for (let i = 0; i < 84; i += 1) {
-        const r = 0.05 + (i / 83) ** 1.2 * 0.88;
-        const a = state.angle - 2.7 * Math.log(r + 0.09) + arm * Math.PI;
-        const [x, y] = place(r, a);
-        const [nx, ny] = place(r, a + 0.02);
-        const v = (1.5 * spin * (0.35 + r)) / 0.02;
-        const heat = (0.46 - 0.24 * r) * Math.min(1, 0.3 + r * 2) * (0.1 + 1.2 * wave(T * 1.3 + i * 0.42 + arm * 40) ** 1.6);
-        const off = (chance(i * 3.7 + arm * 91) - 0.5) * 0.1 * (0.4 + r); // 旋臂是一大片散開的火，不是一條管子
-        put(x + off * Math.sin(a), y + CENTER - off * Math.cos(a) * tilt, 0.045 * (1.25 - 0.35 * r), heat, (nx - x) * v, (ny - y) * v, arm); // 融合火：兩條旋臂各是一把火
-        if (r > 0.6 && Math.random() < DT * 0.5 * spin) fly(x, y + CENTER, (nx - x) * v * 1.4, (ny - y) * v * 1.4, rand(1, 2.2), rand(0.018, 0.034), 3);
+    const cy = CENTER + 0.04;
+    for (let arm = 0; arm < 4; arm += 1) {
+      const main = arm < 2; // 兩條主臂，中間各夾一條淡淡的
+      const steps = main ? 92 : 54;
+      for (let i = 0; i < steps; i += 1) {
+        const u = i / (steps - 1);
+        const r = 0.06 + u ** 1.15 * (main ? 0.94 : 0.74);
+        const a = state.angle - 2.6 * Math.log(r + 0.1) + (main ? arm : arm - 1.5) * Math.PI;
+        const off = (chance(i * 3.7 + arm * 91) - 0.5) * 0.09 * (0.3 + r); // 旋臂是一大片散開的火，不是一條管子
+        const [x, y] = place(r + off, a);
+        const [nx, ny] = place(r + off, a + 0.02);
+        const v = (1.7 * spin * (0.4 + 0.75 * r)) / 0.02;
+        const heat = (main ? 0.66 - 0.36 * r : 0.26 - 0.12 * r) * Math.min(1, 0.35 + r * 2) * (0.5 + 0.75 * wave(T * 0.9 + i * 0.22 + arm * 40));
+        put(x, cy + y, (main ? 0.062 : 0.045) * (1.15 - 0.45 * r), heat * 0.8, (nx - x) * v, (ny - y) * v, arm % 2, Math.sin(a) < 0 ? 2 + (i % 2) : i % 2); // 近的這一半在前面
+        if (r > 0.45 && Math.random() < DT * 0.5 * spin * (main ? 1 : 0.4)) fly(x, cy + y, (nx - x) * v * 1.2, (ny - y) * v * 1.2, rand(1, 2.4), rand(0.008, 0.018), Math.random() < 0.5 ? 2 : 1);
       }
     }
-    put(0, CENTER, 0.085, 0.6, 0, 0, null, 1);
-    put(0, CENTER, 0.05, 0.9, 0, 0, null, 2);
+    // 星系的中心：一團最亮的火
+    for (let i = 0; i < 6; i += 1) {
+      const a = state.angle * 1.6 + (i / 6) * TAU;
+      const [x, y] = place(0.075, a);
+      put(x, cy + y, 0.05, 0.62, -Math.sin(a) * 0.6 * spin, Math.cos(a) * 0.4 * spin, i % 2, 1 + (i % 3));
+    }
+    put(0, cy, 0.052, 1.15, 0, 0, null, 2);
     return {
-      lift: 0, stretch: 0, swirl: 3, wild: 1.4, stiff: 0, cool: 0.8, damp: 1.4, drive: 20, soot: 0.2, bed: 0, root: 0, glow: 0.6, detail: 0.012, mottle: 1.9, fiber: 0.9,
-      aura: 0.7, scene: ['galaxy', { uSpin: state.angle % TAU, uTilt: tilt, uSize: size }]
+      lift: 0.2, draft: [0, 0.4], stretch: 0, swirl: 4, wild: 1.2, stiff: 0, cool: 0.95, coolHot: 0.3, damp: 1.2, drive: 20, soot: 0.15, bed: 0.55, root: 0, glow: 0.6, aura: 1.2, mottle: 1.5, fiber: 0.5, lean: [0, 0, 0, 0],
+      thick: [1, 1.5], hair: [1.1, 2.4, 3, 0.22]
     };
   }
 
@@ -742,17 +751,17 @@
       put(x, y + CENTER - 0.06, 0.03, 0.55 + 0.35 * pulse + 0.15 * flick, x * 2.2 * pulse, 0.05 + y * 2 * pulse, null, 3); // 最前面一圈穩穩的邊：火再怎麼竄都看得出是一顆心
     });
     embers(2, { w: 0.4, y: [0.5, 1.1] });
-    return { lift: 8, draft: [0.34, 0.6], stretch: 3.5, swirl: 6, wild: 4.8, stiff: 4.5, cool: 1.6, coolHot: 0.2, mottle: 1.3, fiber: 0.5, root: 0, bed: 0, soot: 0.25, glow: 0.62 + 0.4 * pulse, inner: pulse };
+    return { lift: 8, draft: [0.34, 0.6], stretch: 3.5, swirl: 6, wild: 4.8, stiff: 4.5, cool: 1.6, coolHot: 0.2, mottle: 1.3, fiber: 0.5, root: 0, bed: 0.7, soot: 0.25, glow: 0.62 + 0.4 * pulse, inner: pulse, hair: [0.75, 3, 1, 0.24] };
   }
 
   /** 回聲火：中央的火每隔一拍送出一圈火環，一圈比一圈弱，像聲音散開。 */
   function echo() {
-    hearth({ w: 0.24, heat: 0.7, rise: 1.4, size: 0.125, n: 7 });
-    tongues({ w: 0.14, heat: 0.95, rise: 1.5, size: 0.135 });
+    hearth({ w: 0.26, heat: 0.6, rise: 1.4, size: 0.115, n: 9, on: [1, 2] });
+    tongues({ w: 0.16, heat: 0.84, rise: 1.5, size: 0.125, on: [1, 2] });
     const period = 1.8;
     const rings = B('rings', 3);
     const speed = 0.72 * B('ringSpeed', 1);
-    const life = B('ringLife', 1) * 1.05;
+    const life = B('ringLife', 1) * 1.15;
     state.rings ??= [];
     const cycle = Math.floor(T / period);
     for (let k = 0; k < rings; k += 1) {
@@ -778,116 +787,101 @@
         if (y < 0.1 && Math.abs(x) < 0.13) continue; // 從火的後面經過
         const heat = Math.min(1, ring.age * 9) * ring.strength * 1.5 * (1 - u) ** 1.1 * (0.72 + 0.5 * wave((i / n) * 22 + ring.age * 4));
         const behind = clamp(0.5 + 1.6 * Math.sin(a));
-        for (const [layer, part] of [[0, behind], [3, 1 - behind]]) put(x, y + CENTER, 0.036 + 0.014 * r, heat * 0.85 * part, Math.cos(a) * speed, Math.sin(a) * speed, null, layer);
+        for (const [layer, part] of [[0, behind], [3, 1 - behind]]) put(x, y + CENTER, 0.03 + 0.012 * r, heat * 0.9 * part, Math.cos(a) * speed, Math.sin(a) * speed, null, layer);
       }
     }
-    return { ...CAMP, lift: 9, swirl: 6, wild: 2.6, cool: 1.7, draft: [0.5, 0.16], mottle: 1.2, drive: 14, bed: 0.8, soot: 0.3, depth: [0.95, 0.9, 1, 1] };
+    return { ...CAMP, air: [0.08, 1, 1, 0.08], chill: [1.7, 1, 1, 1.7], lift: 9, swirl: 5, wild: 2, cool: 1.5, coolHot: 0.16, draft: [0.6, 0.2], mottle: 0.7, fiber: 0.3, drive: 16, bed: 0.8, soot: 0.3, depth: [0.95, 0.9, 1, 1], hair: [0.8, 2.6, 3, 0.1] };
   }
 
-  /** 歸藍趴火：四簇小火跟著 120 BPM 輪流跳起來，每一拍灑一把彩屑。 */
+  /** 歸藍趴火：四簇小火跟著 120 BPM 跳舞。前四拍輪流跳，後四拍手牽手一起往左、往右甩，第八拍一起蹦上去。 */
   function party() {
     const beat = 0.5;
     const phase = (T / beat) % 1;
     const index = Math.floor(T / beat);
-    [-0.51, -0.17, 0.17, 0.51].forEach((x, i) => {
-      const mine = (index + i) % 2 === 0;
-      const hop = mine ? Math.sin(Math.PI * Math.min(1, phase * 1.5)) ** 0.7 : 0.1;
-      hearth({ x, y: -Math.abs(x) * 0.07, w: 0.12, heat: 0.75 + 0.35 * hop, rise: 0.9 + 1.7 * hop, size: 0.11, n: 8, seed: i + 1 });
-      put(x, -Math.abs(x) * 0.07 + 0.05, 0.12, 0.8 + 0.6 * hop, 0, 1 + 2 * hop, null, i);
-      put(x, -Math.abs(x) * 0.07 + 0.03, 0.1, 0.7 + 0.4 * hop, 0, 0.8 + 1.6 * hop, null, (i + 2) % 4);
+    const step = index % 8;
+    const together = step >= 4;
+    const jump = Math.sin(Math.PI * Math.min(1, phase * 1.5)) ** 0.7;
+    const side = together ? (step % 2 ? -1 : 1) : 0;
+    state.sway = (state.sway || 0) + (side * (step === 7 ? 0 : 1) - (state.sway || 0)) * (1 - Math.exp(-DT * 9));
+    [-0.51, -0.17, 0.17, 0.51].forEach((home, i) => {
+      const mine = together ? step === 7 || step === 5 : (index + i) % 2 === 0;
+      const hop = mine ? jump : 0.12;
+      const x = home + state.sway * 0.075;
+      const y = -Math.abs(home) * 0.07;
+      hearth({ x, y, w: 0.12, heat: 0.56 + 0.35 * hop, rise: 0.9 + 1.7 * hop, size: 0.088, n: 9, seed: i + 1, lean: state.sway * 0.7 });
+      put(x - 0.02, y + 0.05, 0.095, 0.56 + 0.6 * hop, state.sway * 0.9, 1 + 2 * hop, null, i);
+      put(x + 0.02, y + 0.03, 0.08, 0.48 + 0.4 * hop, state.sway * 0.9, 0.8 + 1.6 * hop, null, (i + 2) % 4);
+      if (state.beat !== index && mine) {
+        burst(x, 0.34, Math.round((step === 7 ? 9 : 6) * B('confetti', 1)), { speed: [0.6, 1.5], fan: 0.26, life: [0.5, 1.1], size: [0.008, 0.015] });
+        push(x, 0.1, state.sway * 0.5, 0.9, 0.16);
+      }
     });
     if (state.beat !== index) {
       state.beat = index;
       cue('beat', { index });
-      const x = [-0.51, 0.17, -0.17, 0.51][index % 4];
-      burst(x, 0.45, Math.round(9 * B('confetti', 1)), { speed: [0.7, 1.6], fan: 0.3, kind: 4, life: [0.9, 1.7], size: [0.014, 0.024] });
-      push(x, 0.1, 0, 0.9, 0.16);
     }
-    return { ...CAMP, lift: 10, swirl: 6, stiff: 9, wild: 3.4, cool: 1.45, draft: [0.62, 0.9], lean: [0, 0, 0, 0], stretch: 2.8, mottle: 1.3 };
+    return { ...CAMP, lift: 10, swirl: 6, stiff: 7, wild: 3, cool: 1.5, draft: [0.62, 0.9], lean: [0, 0, 0, 0], stretch: 2.8, mottle: 1.3, wind: [state.sway * 3, 0], hair: [0.6, 3.6, 1, 0.3] };
   }
 
   /**
-   * 破曉火：鐵環裡是一片熔化的火海，太陽是從裡面慢慢浮起來的一大滴火。
-   * 液面先鼓起來、拉出一條頸子、斷開，太陽抖幾下才圓；亮到頂點之後慢慢垂下來，再融回海裡。
+   * 破曉火：先是一整排很矮、暗紅的火，像天邊那一線；中央的火慢慢鼓起來、越來越金，
+   * 一道一道長火舌往四面張開，就是日出的光。亮到頂點之後，再慢慢伏回去。
    */
   function dawn() {
-    const sea = pool();
-    const cycle = (T / 16 + 0.02) % 1;
+    const cycle = (T / 16 + 0.05) % 1;
     const ease = (v) => (1 - Math.cos(Math.PI * clamp(v))) / 2;
-    const r = 0.27 * B('sunSize', 1) * (0.55 + 0.45 * sea.fill) * Math.min(1, 0.45 + 0.55 * vigor);
-    const level = -0.98 + sea.fill * Math.min(1, vigor + 0.1) * 0.5;
-    const up = ease((cycle - 0.03) / 0.36);
-    const melt = ease((cycle - 0.8) / 0.17);
-    const low = level - r * 1.15;
-    const top = 0.13;
-    const sunY = low + (top - low) * up * (1 - melt) + 0.02 * Math.sin(T * 0.8) * up * (1 - melt);
-    const rise = up * (1 - melt);
-    sea.drift += DT * 0.1;
-    // 還黏在液面上的時候會被拉長；一斷開就抖起來
-    const away = sunY - r - level;
-    const stuck = clamp(1 - away / 0.2) * (away > -r * 2.2 ? 1 : 0);
-    if (state.stuck && !stuck) {
-      state.free = T;
-      sea.dent(0, 1.7, 0.1);
-      cue('drip', { size: 1.5 });
-      for (let k = 0; k < 4; k += 1) sea.throw(rand(-0.05, 0.05), sunY - r - rand(0.02, 0.1), rand(-0.12, 0.12), rand(-0.3, 0.1), rand(0.014, 0.03));
-    }
-    state.stuck = stuck > 0;
-    const loose = state.free === undefined ? 99 : T - state.free;
-    const shake = 0.13 * Math.exp(-loose * 1.1) * Math.cos(loose * 7.5);
-    const breathe = 0.012 * Math.sin(T * 1.7);
-    const long = 0.16 * stuck * clamp(away / 0.1) + 0.3 * melt * (1 - melt) * 2;
-    if (melt > 0.92 && !state.sunk) {
-      state.sunk = true;
-      sea.dent(0, 2.2, 0.16);
-      cue('surf', { size: 0.7 });
-      burst(...sea.world(0, level + CENTER + 0.03), 16, { speed: [0.5, 1.5], fan: 0.4, life: [0.5, 1.1] });
-    }
-    if (melt < 0.1) state.sunk = false;
-    // 太陽底下偶爾滴下一滴火，掉進海裡
-    state.drip ??= T + 1.6;
-    if (T > state.drip && rise > 0.8 && !stuck) {
-      sea.throw(rand(-0.06, 0.06), sunY - r * 1.02, 0, -0.05, rand(0.014, 0.026));
-      state.drip = T + rand(0.8, 1.9) / B('spray', 1);
-    }
-    const swell = 0.016 * B('waves', 1);
-    const push_ = Math.exp(-(((cycle - 0.05) / 0.07) ** 2)) * 0.05; // 太陽還在底下，液面先鼓起來
-    for (let i = 0; i < COLS; i += 1) {
-      const x = colX(i);
-      sea.high[i] = level + sea.rip[i] + swell * (Math.sin(x * 5.3 - T * 1.1) + 0.6 * Math.sin(x * 9.1 + T * 1.5 + 1) + 0.3 * Math.sin(x * 15 - T * 2.2)) + push_ * Math.exp(-((x / 0.3) ** 2));
-    }
-    sea.stepDrops();
-    // 火海上一層矮矮的火，太陽照著的地方旺一點
+    const rise = ease((cycle - 0.04) / 0.36) * (1 - ease((cycle - 0.8) / 0.19));
+    const full = Math.min(1.1, vigor);
     const glow = B('horizon', 1);
-    for (let j = 0; j <= 84; j += 1) {
-      const u = (j / 84) * 1.7 - 0.85;
-      const far = j % 3 === 0;
-      const y = sea.height(u) + (far ? 0.055 : 0);
-      if (u * u + y * y > 0.84 || (stuck && Math.abs(u) < 0.16)) continue;
-      const near = Math.exp(-((u / 0.5) ** 2));
-      const lick = wave(T * 1.7 + j * 0.83) * wave(T * 0.9 + j * 0.31 + 20);
-      const at = sea.world(u, y + 0.01);
-      put(at[0], at[1] + CENTER, 0.036, (0.22 + 0.3 * near * rise) * glow * (0.3 + 1.9 * lick), 0, 0.5, null, far ? (j % 2) : 2 + (j % 2));
+    const r = (0.13 + 0.25 * rise) * B('sunSize', 1) * full;
+    const cy = -0.16 + 0.24 * rise; // 圓心：從炭裡慢慢浮上來
+    const land = (x) => -0.13 * x * x; // 炭堆的高低
+    // 天邊那一線：一整排矮矮的火，靠近中央的先亮起來
+    for (let j = 0; j < 64; j += 1) {
+      const x = (j / 63) * 1.42 - 0.71;
+      const near = Math.exp(-((x / (0.22 + 0.4 * rise)) ** 2));
+      const lick = wave(T * 1.5 + j * 0.61) * wave(T * 0.8 + j * 0.23 + 20);
+      put(x, land(x) + 0.03 + (j % 2) * 0.02, 0.046, (0.3 + 0.3 * near * rise) * glow * (0.45 + 1.5 * lick), 0, 0.34 + 0.35 * near * rise, null, j % 4);
     }
-    // 太陽的火：從邊緣流出來，順著弧線往上，在頂端匯成一束
-    const n = 70;
-    for (let i = 0; i < n; i += 1) {
-      const a = (i / n) * TAU;
-      const y = sunY + Math.sin(a) * r * (1 + long);
-      const x = Math.cos(a) * r * (1 - long * 0.4);
-      if (y < sea.height(x) + 0.02) continue;
-      const flare = wave(T * 0.9 + i * 0.62) ** 2.2;
-      const topside = 0.35 + 0.65 * clamp(0.5 + 0.7 * Math.sin(a));
-      const at = sea.world(x, y);
-      const go = sea.world(Math.cos(a) * (0.25 + 0.9 * flare) - Math.sin(a) * 0.3 * Math.sign(Math.cos(a)), 0.45 + Math.sin(a) * (0.2 + 0.9 * flare));
-      const heat = (0.26 + 1.35 * flare) * topside * (0.35 + 0.65 * rise);
-      put(at[0], at[1] + CENTER, 0.04 + 0.022 * flare, heat, go[0], go[1]);
-      if (flare > 0.3) put(at[0], at[1] + CENTER, 0.03, heat * 0.9, go[0], go[1], null, i % 4); // 火心
+    // 太陽：鋪滿一層從中心往外流的火絲，邊緣是一圈亮亮的火
+    for (let ring = 0; ring < 4; ring += 1) {
+      const q = r * (0.08 + ring * 0.25);
+      const n = ring ? 3 + ring * 6 : 1;
+      for (let i = 0; i < n; i += 1) {
+        const a = (i / n) * TAU + ring * 0.9 + T * 0.09;
+        const [c, d] = [Math.cos(a), Math.sin(a)];
+        if (cy + d * q < land(c * q) - 0.03) continue;
+        const beat = wave(T * 0.7 + i * 1.3 + ring * 7);
+        put(c * q, cy + d * q, 0.05 + 0.2 * r, (0.16 + 0.42 * beat * beat + 0.12 * rise) * (0.35 + 0.65 * rise), c * 0.5 - d * 0.35, d * 0.5 + c * 0.35, null, (i + ring) % 3);
+      }
     }
-    if (rise > 0.5) embers(2.2, { w: 0.5, y: [0.3, 1] });
+    for (let i = 0; i < 96; i += 1) {
+      const a = (i / 96) * TAU;
+      const [c, d] = [Math.cos(a), Math.sin(a)];
+      if (cy + d * r < land(c * r)) continue;
+      put(c * r, cy + d * r, 0.026, (0.55 + 0.5 * wave(T * 1.8 + i * 0.6)) * (0.35 + 0.65 * rise), c * 0.3 - d * 0.4, d * 0.3 + c * 0.4, null, 3);
+    }
+    // 光芒：一道一道往四面張開的細長火舌，一長一短，慢慢呼吸
+    const RAYS = 17;
+    for (let i = 0; i < RAYS; i += 1) {
+      const a = 0.04 * Math.PI + (i / (RAYS - 1)) * 0.92 * Math.PI + 0.015 * Math.sin(T * 0.5 + i);
+      const [c, d] = [Math.cos(a), Math.sin(a)];
+      const long = (i % 2 ? 0.24 : 0.46) * rise ** 1.4 * (0.75 + 0.45 * wave(T * 0.7 + i * 7.3)) * Math.sqrt(full) * (0.84 + 0.2 * d);
+      if (long < 0.04) continue;
+      const n = Math.round(6 + long * 44);
+      for (let k = 0; k <= n; k += 1) {
+        const u = k / n;
+        const q = r * 1.03 + u * long;
+        put(c * q, cy + d * q, 0.034 * (1 - u) + 0.008, (0.62 - 0.12 * u) * (0.4 + 0.6 * rise), c * 0.9, d * 0.9, null, i % 4);
+      }
+    }
+    if (rise > 0.4) for (let i = count(5 * rise * B('spray', 1), 'ray'); i > 0; i -= 1) {
+      const a = rand(0.1, 0.9) * Math.PI;
+      fly(Math.cos(a) * r, cy + Math.sin(a) * r, Math.cos(a) * rand(0.5, 1.3), Math.sin(a) * rand(0.5, 1.3), rand(0.7, 1.7), rand(0.007, 0.015), Math.random() < 0.5 ? 0 : 1);
+    }
     return {
-      lift: 6, draft: [0.22, 0.5], stretch: 2.8, swirl: 7, wild: 3.6, stiff: 1.6, cool: 1.6, coolHot: 0.16, thick: [1, 1.55], tone: [2.6, 1.35, 1.08], fiber: 0.55, bed: 0, root: 0, soot: 0.1, smoke: 0.1, glow: 0.62, depth: [0.8, 0.9, 1, 1],
-      aura: 0.7, scene: ['sun', { uSurf: sea.high.slice(), uDrop: sea.dropValues(), uFlow: [level, sea.angle, sea.drift, 0], uSun: [0, sunY, r, long], uShake: [shake + breathe, shake * 0.4 + 0.008 * Math.sin(T * 1.1), T * 0.16, stuck], uRise: rise }]
+      lift: 1.3, draft: [0.04, 0.7], stretch: 0.8, swirl: 2, wild: 0.7, stiff: 0.7, drive: 18, cool: 2, coolHot: 0.24, fiber: 0.3, soot: 0.12, smoke: 0.1, bed: 0.75, root: 0.04, glow: 0.6 + 0.35 * rise, aura: 1.4 + 1.6 * rise, mottle: 0.9, lean: [0, 0, 0, 0],
+      thick: [0.95, 1.4], tone: [2.2, 1.45, 1.05], hair: [1, 2.8, 1.5, 0.14]
     };
   }
 
@@ -897,82 +891,106 @@
     hearth({ w: 0.46, heat: 0.8 * Math.sqrt(deep), rise: 1.2, size: 0.16, lick: 0.85, n: 10 });
     tongues({ w: 0.3, heat: Math.sqrt(deep), rise: 1.3, size: 0.17, pace: 0.8 });
     embers(2.4, { w: 0.35, y: [0.3, 1], size: [0.011, 0.02] });
-    return { ...CAMP, mode: 1, lift: 9, swirl: 9, wild: 6, cool: 1, draft: [0.6, 0.42], soot: 0.4, smoke: 0.14, silk: 0.014, glow: 1.2, detail: 0.014, depth: [0.75, 0.9, 1.1, 1.25], bed: 0.9 };
+    return { ...CAMP, mode: 1, lift: 9, swirl: 9, wild: 6, cool: 1, draft: [0.6, 0.42], soot: 0.4, smoke: 0.14, silk: 0.014, glow: 1.2, depth: [0.75, 0.9, 1.1, 1.25], bed: 0.9, hair: [0.22, 2, 0.8, 0.12] };
   }
 
   /**
-   * 純正星火：一盞安靜的火，映在一片靜水上。火身是一層薄薄的、慢慢轉的火絲（畫在 fire-sim.js 的 star），
-   * 火心有一顆星；星塵繞著火尖打轉往上飄，散成夜空裡的星。
+   * 純正星火：火自己燒成一顆星。火絲從星心往四個尖端流出去，往上的那一道最長；
+   * 幾乎不晃，只是慢慢地呼吸。手指一撥、手機一傾，它會彎過去，再晃回來。
    */
   function pure() {
     const body = state.body ??= { x: 0, v: 0, grown: 0 };
-    // 火像一根軟軟的草：手機一傾、手指一撥就彎過去，再慢慢晃回來
     for (const p of pokes) body.v += clamp(p.vx * SPAN * 0.5, -1.2, 1.2) * Math.exp(-(((p.y - 0.5) * SPAN) ** 2) * 1.2);
-    const want = clamp(tilt[0] / Math.max(0.3, tilt[1]), -0.8, 0.8) * 0.55 + 0.02 * Math.sin(T * 0.7) + 0.012 * Math.sin(T * 1.9 + 1);
+    const want = clamp(tilt[0] / Math.max(0.3, tilt[1]), -0.8, 0.8) * 0.4 + 0.012 * Math.sin(T * 0.7);
     body.v += (-26 * (body.x - want) - 2.4 * body.v) * DT;
-    body.x = clamp(body.x + body.v * DT, -0.6, 0.6);
+    body.x = clamp(body.x + body.v * DT, -0.5, 0.5);
     body.grown += (1 - body.grown) * (1 - Math.exp(-DT * 1.9));
-    const alive = body.grown * Math.min(1.25, 0.1 + 0.9 * vigor);
-    const tall = 1.14 * B('height', 1) * alive ** 0.8 * (1 + 0.022 * Math.sin(T * 1.7) + 0.012 * Math.sin(T * 4.3));
-    const wide = 0.2 * B('width', 1) * alive ** 0.5 * (1 + 0.03 * Math.sin(T * 1.7 + 2.4));
-    const low = -0.52;
-    const twinkle = 0.72 + 0.2 * Math.sin(T * 1.3) + 0.14 * Math.sin(T * 3.7 + 1) * Math.sin(T * 0.9);
-    const star = B('star', 1);
-    const tip = [body.x, low + tall + CENTER];
-    // 星塵：繞著火尖打轉往上，越高散得越開
-    for (let i = count(4.5 * alive * (B('sparks', 0) ? 1.6 : 1), 'dust'); i > 0; i -= 1) {
-      const a = T * 2.4 + rand(-0.5, 0.5);
-      fly(tip[0] + Math.cos(a) * 0.05, tip[1] - rand(0.05, 0.3), Math.cos(a) * 0.16, rand(0.24, 0.46), rand(2.2, 4), rand(0.008, 0.02), Math.random() < 0.45 ? 3 : 2);
+    const alive = body.grown * Math.min(1.2, 0.1 + 0.9 * vigor);
+    const star = B('star', 1) ** 0.5;
+    const calm = 1 + 0.045 * Math.sin(T * 1.3) + 0.02 * Math.sin(T * 3.1 + 1);
+    const cy = 0.52;
+    const strong = breath() * Math.sqrt(B('density', 1));
+    // 四道尖端：上、右、下、左；星形的邊往裡凹，越往外越細
+    const tips = [[0, 1, 0.94 * B('height', 1)], [1, 0, 0.6], [0, -1, 0.46], [-1, 0, 0.6]];
+    tips.forEach(([dx, dy, long], k) => {
+      const reach = long * alive * star * calm * (1 + 0.03 * Math.sin(T * 2.1 + k * 1.9));
+      const n = Math.round(12 + long * 14);
+      for (let i = 0; i <= n; i += 1) {
+        const u = i / n;
+        const half = 0.1 * B('width', 1) * alive * (1 - u) ** 2.4;
+        const bend = body.x * (dy > 0 ? u * u : 0.12 * u);
+        const flow = 0.5 + 1.1 * u;
+        for (const side of half > 0.03 ? [-1, 0, 1] : [0]) {
+          const [x, y] = [dx * u * reach - dy * side * half * 0.8, dy * u * reach + dx * side * half * 0.8];
+          put(x + bend, cy + y, 0.05 * (1 - u) ** 1.2 + 0.017, strong * (0.95 - 0.55 * u) * (side ? 0.55 : 1) * (0.8 + 0.3 * wave(T * 1.4 + i * 0.7 + k * 9)), dx * flow, dy * flow, null, side ? (k % 2 ? 0 : 1) : 2 + (i % 2));
+        }
+      }
+    });
+    // 四個尖端之間，淡淡的短火
+    for (let k = 0; k < 4; k += 1) {
+      const a = Math.PI / 4 + (k * Math.PI) / 2;
+      for (let i = 1; i <= 5; i += 1) {
+        const q = (i / 5) * 0.2 * alive * star * calm;
+        put(Math.cos(a) * q, cy + Math.sin(a) * q, 0.03 * (1 - i / 8), 0.5 * strong * (1 - i / 7), Math.cos(a) * 0.7, Math.sin(a) * 0.7, null, k % 2);
+      }
+    }
+    put(0, cy, 0.06, 1.1 * strong * alive, 0, 0, null, 3);
+    for (let i = count(3.2 * alive * (B('sparks', 0) ? 1.6 : 1), 'dust'); i > 0; i -= 1) {
+      const a = rand(0, TAU);
+      fly(Math.cos(a) * 0.1, cy + Math.sin(a) * 0.1, Math.cos(a) * rand(0.1, 0.3), Math.sin(a) * rand(0.1, 0.3) + 0.12, rand(1.8, 3.4), rand(0.007, 0.014), 2);
     }
     return {
-      lift: 3.4, draft: [0.12, 0.3], lean: [0, 0, 0, 0], swirl: 13, wild: 1.7, stiff: 1.2, cool: 0.95, coolHot: 0.4, damp: 0.5, stretch: 0.8, detail: 0, fiber: 0, silk: 0.03, veil: 0.15, strand: 0, glow: 0.34, soot: 0, smoke: 0, mottle: 0.2, bed: 0, root: 0, aura: 0.4,
-      thick: [0.9, 1.4], tone: [2, 1.4, 1.02], ...(events.length ? { cool: 1.7, lift: 7, stretch: 2, swirl: 8 } : {}),
-      scene: ['star', { uBody: [low, tall, wide, body.x], uStar: [0.37, star, twinkle * Math.sqrt(star) * clamp(alive * 1.2), -0.6], uVeil: [0.42 + 0.06 * Math.sin(T * 0.8), 1, breath() * Math.sqrt(B('density', 1)) * clamp(alive * 1.3), 1] }]
+      lift: 1.1, draft: [0.03, 0.3], lean: [0, 0, 0, 0], swirl: 3, wild: 0.7, stiff: 0.8, drive: 16, cool: 1.7, coolHot: 0.3, damp: 0.6, stretch: 0, fiber: 0.15, silk: 0.012, veil: 0.2, glow: 0.7, soot: 0, smoke: 0, mottle: 0.3, bed: 0.75, root: 0, aura: 1.5,
+      thick: [0.85, 1.2], tone: [1.9, 1.5, 1.02], hair: [1.1, 3.4, 1.8, 0.16]
     };
   }
 
-  /** 極光火：火向上燒成一整片會摺的光幕，下緣像火舌一樣舔著夜空。 */
+  /** 極光火：火拉成一整片又薄又高的簾子。成千上百道細細的火從炭上直直往上抽，根是綠的，越往上越藍、越紫；整片簾子慢慢地擺、慢慢地摺。 */
   function aurora() {
     const fold = Math.min(1.5, B('fold', 1));
-    let gain = 0.86 + 0.16 * Math.sin(T * 0.9);
+    let gain = 0.9 + 0.12 * Math.sin(T * 0.9);
     if (B('phantom', 0)) gain *= 0.55 + 0.6 * Math.abs(Math.sin(T * 1.7) * Math.sin(T * 0.63 + 1));
-    // 光幕摺起來的地方疊得最厚，火就從那裡燒起來；拉開的地方只有光
     for (let l = 0; l < 3; l += 1) {
-      const across = (q) => (q * 2 - 1) * 1.55 + fold * (0.25 * Math.sin(q * TAU * 1.25 + T * 0.31 + l * 2.1) + 0.12 * Math.sin(q * TAU * 2.9 - T * 0.46 + l * 1.3));
-      for (let i = 0; i < 90; i += 1) {
-        const s = (i + 0.5) / 90;
-        const a = s * TAU;
-        const x = across(s);
-        const y = -0.42 + l * 0.27 + 0.15 * Math.sin(a * 0.85 + T * 0.2 + l * 1.7) + 0.06 * Math.sin(a * 2.3 - T * 0.34);
-        if (x * x + y * y > 0.68) continue;
-        const dense = clamp(1.25 - Math.abs(across(s + 1 / 90) - x) / 0.026);
-        if (dense > 0) put(x, y + CENTER + 0.012, 0.042, (0.55 - 0.1 * l) * gain * dense * (0.35 + 0.9 * wave(T * 1.4 + s * 21 + l * 50)), 0, 0.9);
+      const wide = 0.62 - 0.07 * l;
+      const across = (q) => (q * 2 - 1) * wide + fold * (0.1 * Math.sin(q * TAU * 1.15 + T * 0.42 + l * 2.1) + 0.05 * Math.sin(q * TAU * 2.7 - T * 0.6 + l * 1.3));
+      const n = 58;
+      for (let i = 0; i < n; i += 1) {
+        const q = (i + 0.5) / n;
+        const x = across(q);
+        const dense = clamp(1.35 - Math.abs(across(q + 1 / n) - x) / 0.034, 0.25, 1.35); // 摺起來的地方疊得最厚、最亮
+        const y = 0.02 - 0.15 * x * x + 0.05 * l + 0.03 * Math.sin(q * TAU * 1.7 + T * 0.3 + l);
+        const ray = 0.6 * wave(T * 0.7 + q * 17 + l * 50) + 0.4 * wave(T * 0.4 + q * 7 + l * 17); // 一道一道，有高有低
+        const heat = gain * dense * (0.5 + 0.6 * ray) * (0.8 - 0.1 * l) * vigor;
+        const vx = 0.12 * fold * Math.cos(q * TAU * 1.15 + T * 0.42 + l * 2.1);
+        put(x, y, 0.05, heat, vx, 1.1 + 1.5 * ray, null, 3 - l);
+        put(x, y + 0.1, 0.044, heat * 0.7, vx, 1.3 + 1.5 * ray, null, 3 - l);
       }
     }
-    if (count(1.2, 'star')) fly(rand(-0.7, 0.7), rand(0.7, 1.4), 0, 0.02, rand(1.4, 2.6), rand(0.014, 0.026), 3);
-    return { lift: 10, draft: [0.4, 0.8], stretch: 3, swirl: 2, wild: 3, stiff: 18, cool: 1.4, coolHot: 0.2, fiber: 0.8, bed: 0, root: 0, soot: 0, glow: 0.35, aura: 0.7, scene: ['aurora', { uFold: fold, uGain: gain }] };
+    embers(1.4, { w: 0.6, y: [0.3, 1.2], kind: 2, up: 0.3 });
+    return {
+      lift: 2.4, draft: [0.8, 1.6], stretch: 0.5, swirl: 1.4, wild: 1, stiff: 26, expand: 0.4, cool: 0.4, coolHot: 0.7, fiber: 0.8, bed: 0.8, root: 0.05, soot: 0, glow: 0.5, aura: 1.2, mottle: 0.8, lean: [0, 0, 0, 0],
+      tip: [0.05, 0.86], thick: [1.1, 1.5], tone: [2.2, 1.5, 1.06], hair: [0.95, 5.2, 0.5, 0.2]
+    };
   }
 
-  /** 燧火：一股細長的火，火根透藍；兩側不時像敲燧石一樣擦出火星，火星飛進火裡，火猛地竄高。 */
+  /** 燧火：一股細長的火，火根透藍。火根裡不時「嚓」地一亮，像敲燧石一樣從底下迸出一把火星，火猛地竄高，再慢慢收回來。 */
   function flint() {
     const strong = B('strikePower', 1);
     state.strike ??= T + 0.6;
     if (T >= state.strike) {
       state.hit = T;
-      state.hitY = rand(0.24, 0.4);
       state.strike = T + 2.4 * B('strikeEvery', 1) * rand(0.85, 1.15);
-      for (const side of [-1, 1]) {
-        burst(side * 0.56, state.hitY, Math.round(16 * strong), { speed: [0.9, 2.1 * Math.sqrt(strong)], fan: 0.17, aim: side < 0 ? 0.24 : Math.PI - 0.24, life: [0.35, 0.75] });
-        push(side * 0.5, state.hitY, -side * 0.7, 0.15, 0.16);
-      }
+      burst(0, 0.07, Math.round(30 * strong), { speed: [0.9, 2.5 * Math.sqrt(strong)], fan: 0.4, life: [0.4, 0.95], size: [0.009, 0.018] });
+      for (const layer of [1, 2, 3]) puff((layer - 2) * 0.05, 0.05, 0.12, 1.5 * Math.sqrt(strong), 0.13, (layer - 2) * 0.4, 1.8, layer);
+      push(0, 0.08, 0, 1.1, 0.24);
       cue('flint', { power: strong });
     }
     const since = state.hit === undefined ? 9 : T - state.hit;
-    const boost = (since < 0.2 ? 0 : clamp((since - 0.2) / 0.1) * clamp(1 - (since - 0.3) / 1.3)) * strong;
-    hearth({ w: 0.2, heat: 0.74 + 0.7 * boost, rise: 1.6 + 1.1 * boost, size: 0.132 + 0.02 * boost, n: 7, lick: 0.6 });
-    tongues({ w: 0.1, heat: 0.86 + 0.5 * boost, rise: 1.8 + 1.1 * boost, size: 0.14 + 0.02 * boost });
+    const boost = clamp(since / 0.12) * clamp(1 - (since - 0.12) / 1.3) * strong;
+    hearth({ w: 0.2, heat: 0.62 + 0.7 * boost, rise: 1.6 + 1.1 * boost, size: 0.12 + 0.02 * boost, n: 8, lick: 0.6 });
+    tongues({ w: 0.12, heat: 0.7 + 0.5 * boost, rise: 1.8 + 1.1 * boost, size: 0.136 + 0.02 * boost });
     embers(1.4 + 5 * boost, { w: 0.12, y: [0.4, 0.9] });
-    return { ...CAMP, lift: 13 + 3 * boost, swirl: 14, wild: 2.8, stiff: 9, cool: 1.12, draft: [0.5, 0.2], rootGain: 0.85, flints: Math.max(0, 1 - since / 0.16) };
+    return { ...CAMP, lift: 13 + 3 * boost, swirl: 14, wild: 2.8, stiff: 9, cool: 1.12, draft: [0.5, 0.2], rootGain: 0.85 + 1.6 * Math.exp(-since * 5), hair: [0.6, 3.8, 0.9, 0.28] };
   }
 
   const TYPES = {
@@ -980,8 +998,8 @@
     moon, phoenix, sakura, galaxy, aurora, flint
   };
 
-  // ---------- 浮在火上的東西（冰晶、花瓣、電弧、星芒） ----------
-  function bolt(x1, y1, x2, y2, rough, life, width) {
+  /** 一條曲曲折折的路（雷）。 */
+  function bolt(x1, y1, x2, y2, rough) {
     let points = [[x1, y1], [x2, y2]];
     for (let depth = 0, r = rough; depth < 5; depth += 1, r *= 0.52) {
       const next = [points[0]];
@@ -992,98 +1010,7 @@
       }
       points = next;
     }
-    return { points, age: 0, life, width };
-  }
-
-  /** 電弧、花瓣、冰晶往前走一格。 */
-  function stepOverlays() {
-    for (const arc of arcs) arc.age += DT;
-    arcs = arcs.filter((arc) => arc.age < arc.life);
-    for (const f of flakes) {
-      f.age += DT;
-      f.turn += f.spin * DT;
-      if (f.kind === 'petal') {
-        // 花瓣：被風推、左右飄
-        f.vx += ((state.gust || 0) * 0.85 - f.vx) * DT * 1.1;
-        f.vy += (-0.2 - f.vy) * DT * 0.8;
-        f.x += (f.vx + Math.sin(f.phase + f.age * 2.6) * 0.14) * DT;
-        f.y += (f.vy + Math.cos(f.phase + f.age * 1.9) * 0.07) * DT;
-      } else {
-        f.vy += (-0.16 - f.vy) * DT * 0.7;
-        f.x += (f.vx + Math.sin(f.phase + f.age * 1.3) * 0.05) * DT;
-        f.y += f.vy * DT;
-      }
-    }
-    flakes = flakes.filter((f) => f.age < f.life);
-  }
-
-  function drawArcs(c, v, colors) {
-    for (const arc of arcs) {
-      const k = 1 - arc.age / arc.life;
-      const light = k * (0.65 + 0.35 * Math.random());
-      c.beginPath();
-      arc.points.forEach(([x, y], j) => (j ? c.lineTo(v.X(x), v.Y(y)) : c.moveTo(v.X(x), v.Y(y))));
-      c.lineJoin = 'round';
-      c.lineCap = 'round';
-      for (const [scale, rgb, alpha] of [[9, colors.secondary, 0.1], [4.2, mix(colors.secondary, [170, 120, 255], 0.5), 0.28], [1.5, colors.light, 0.75], [0.6, [255, 255, 255], 1]]) {
-        c.strokeStyle = rgba(rgb, alpha * light);
-        c.lineWidth = Math.max(0.6, arc.width * scale * v.R);
-        c.stroke();
-      }
-    }
-  }
-
-  function drawFlakes(c, v, colors) {
-    for (const f of flakes) {
-      const k = f.age / f.life;
-      const fade = clamp(k / 0.12) * clamp((1 - k) / 0.3);
-      if (f.kind === 'petal') {
-        // 翻面時變窄
-        const face = Math.cos(f.phase + f.age * f.flip);
-        const s = f.size * v.R;
-        c.save();
-        c.translate(v.X(f.x), v.Y(f.y));
-        c.rotate(f.turn);
-        c.scale(0.25 + 0.75 * Math.abs(face), 1);
-        const g = c.createRadialGradient(0, s * 0.5, 0, 0, 0, s * 1.25);
-        g.addColorStop(0, rgba(mix(colors.light, [255, 255, 255], 0.35), 0.95 * fade));
-        g.addColorStop(0.55, rgba(mix(colors.primary, [255, 255, 255], face > 0 ? 0.3 : 0.05), 0.82 * fade));
-        g.addColorStop(1, rgba(colors.secondary, 0.35 * fade));
-        c.fillStyle = g;
-        c.beginPath();
-        c.moveTo(0, s);
-        c.bezierCurveTo(-s * 0.95, s * 0.35, -s * 0.72, -s * 0.85, -s * 0.16, -s * 0.92);
-        c.lineTo(0, -s * 0.66);
-        c.lineTo(s * 0.16, -s * 0.92);
-        c.bezierCurveTo(s * 0.72, -s * 0.85, s * 0.95, s * 0.35, 0, s);
-        c.fill();
-        c.restore();
-      } else {
-        // 冰晶：六角的雪花，轉到某個角度會閃一下
-        const glint = Math.max(0, Math.sin(f.phase + f.age * 2.4)) ** 6;
-        const s = f.size * v.R;
-        c.save();
-        c.translate(v.X(f.x), v.Y(f.y));
-        c.rotate(f.turn);
-        c.strokeStyle = rgba(mix(colors.light, [255, 255, 255], 0.5), (0.42 + 0.58 * glint) * fade);
-        c.lineWidth = Math.max(0.8, s * 0.1);
-        c.beginPath();
-        for (let a = 0; a < 6; a += 1) {
-          const cos = Math.cos((a * Math.PI) / 3);
-          const sin = Math.sin((a * Math.PI) / 3);
-          c.moveTo(0, 0);
-          c.lineTo(cos * s, sin * s);
-          for (const side of [-1, 1]) {
-            const b = (a * Math.PI) / 3 + side * 0.9;
-            c.moveTo(cos * s * 0.55, sin * s * 0.55);
-            c.lineTo(cos * s * 0.55 + Math.cos(b) * s * 0.3, sin * s * 0.55 + Math.sin(b) * s * 0.3);
-          }
-        }
-        c.stroke();
-        if (glint > 0.35) glowDot(c, 0, 0, s * 1.8, [255, 255, 255], 0.5 * glint * fade);
-        c.restore();
-      }
-    }
+    return { points };
   }
 
   function glowDot(c, x, y, r, rgb, alpha) {
@@ -1271,17 +1198,19 @@
     smokeLift: 0.4,
     fall: [0, 0], // 寒氣往兩旁流、往下沉的速度（畫布／秒）
     floor: 0,
-    detail: 0.01, // 細紋
-    strand: 0.4, // 一絲一絲的明暗
+    hair: [0.6, 3.4, 1, 0.32], // 跟著氣流走的細絲：多明顯、橫的多細、直的多細、邊緣散開多少
     fiber: 0.7, // 火根冒得均不均勻：越大，火裡一絲一絲的紋理越明顯
     silk: 0.02, // 順著氣流抹開多久（秒）
     veil: 0.35, // 前面的火舌擋住後面多少
     depth: [0.72, 0.88, 1, 1], // 四層的亮度，由後往前
     lean: [0.01, -0.05, 0.05, -0.01], // 四層抽風的中心偏多少（畫布）
+    air: [1, 1, 1, 1], // 四層各要多少浮力與抽風（0 是飄在原地的火）
+    chill: [1, 1, 1, 1], // 四層各冷得多快
     thick: [1, 1.55], // 單獨一層有多熱、被別層包著時多熱
     shade: [0.4, 1.8], // 底光、熱光
     tone: [2.6, 1.35, 1.06], // 曝光、飽和、總亮度
     mist: 0,
+    tip: [0.2, 0], // 越往上顏色越往外焰靠：從多高開始、多少
     glow: 0.72, // 光暈（貼著火的一圈）
     aura: 2, // 照亮整個火環裡面的餘光
     smoke: 0.28,
@@ -1297,7 +1226,6 @@
   };
   // 燒得多快：比真的火慢一點點，像慢動作，火舌的樣子才看得清楚。跟著節拍的火（心願、回聲、趴）照原本的速度
   const PACE = { ember: 0.8, azure: 0.92, forest: 0.9, spark: 0.86, rainbow: 0.8, frost: 0.8, thunder: 0.92, sakura: 0.84, dark: 0.8, flint: 0.9 };
-  const NO_COALS = new Set(['tide', 'aurora', 'moon', 'galaxy', 'dawn', 'heart', 'pure-spark']);
   const EMBER_COLORS = { light: [255, 226, 150], primary: [255, 146, 58], secondary: [232, 66, 30], dark: [92, 16, 14] };
   const dress = (colors) => ({
     white: mix(colors.light, [255, 255, 255], 0.62), light: colors.light, primary: colors.primary, secondary: colors.secondary, dark: mix(colors.dark, [0, 0, 0], 0.3)
@@ -1312,7 +1240,6 @@
     p.cool *= tall ** -0.9 * (1 + Math.max(-0.4, cool) * 0.5);
     p.swirl *= wild ** 0.5;
     p.wild = Math.min(6.4, p.wild * wild);
-    p.detail *= Math.sqrt(wild);
     p.exposure *= 1 - cool * 0.9;
     p.soot += B('smoke', 0) * 0.11;
     p.smoke += B('smoke', 0) * 0.035;
@@ -1347,12 +1274,11 @@
     if (name !== type) {
       type = name;
       state = {};
-      flakes = [];
-      arcs = [];
       carries.clear();
     }
     burn = (env.variant && window.firePassVariantBurn?.(env.variant)) || {};
-    const real = clockTick(env, B('tempo', 1) * (PACE[name] || 1));
+    const real = clockTick(env, B('tempo', 1) * (PACE[name] || 1) * (state.slow ?? 1));
+    REAL = real;
     duo = env.colorsB ? (env.duoFlip ? 2 : 1) : 0;
     if (duo && !paired) {
       // 剛融合：原本那把火還是原本的顏色，新的顏色從火根燒上來
@@ -1371,7 +1297,6 @@
     variantExtras();
     power = 1;
     runPuffs();
-    stepOverlays();
     const p = variantParams({ ...SIM, ...result, ...(env.sim || {}) });
     const low = 1 - Math.min(1, env.gain ?? 1); // 按住熄滅：火越來越矮、煙越來越多
     if (low > 0) {
@@ -1382,28 +1307,22 @@
       p.smoke += 0.25 * low;
     }
     p.baseY = toV(0);
-    if (!p.floor && !NO_COALS.has(name)) p.floor = toV(-0.18); // 炭床是實心的，氣流不會往下穿過去
+    if (!p.floor) p.floor = toV(-0.18); // 炭床是實心的，氣流不會往下穿過去
 
-    const coals = NO_COALS.has(name) ? 0 : result.bed ?? 1;
+    const coals = result.bed ?? 1;
     ember = lerpTo(ember, 0.3 + 0.46 * coals, 1.6, real); // 火燒著的時候，炭的亮度讓給火
     cold = lerpTo(cold, 0.25, 0.8, real);
-    bedShow = lerpTo(bedShow, NO_COALS.has(name) ? 0 : 1, 3, real);
-    if (result.scene) {
-      sceneLast = result.scene;
-      sceneShow = lerpTo(sceneShow, 1, 1.8, real);
-    } else {
-      sceneShow = lerpTo(sceneShow, 0, 4, real);
-    }
+    bedShow = lerpTo(bedShow, 1, 3, real);
     warmUntil = env.time + 4200;
 
     const colors = dress(env.colors);
+    if (name === 'aurora') colors.dark = [104, 58, 232]; // 火尖不是暗掉，是變紫
     if (name === 'pure-spark') colors.dark = [168, 66, 6]; // 很淡的黃，暗下去會發綠；換成深金，接到火的那一圈才漂亮
     const drawn = sim.frame({
       size: env.width * (env.dpr || 1), dt: DT, time: T, span: SPAN, params: p, colors,
       second: env.colorsB ? dress(env.colorsB) : null,
       up: env.up || [0, 1], wind: p.wind || [0, 0], shift: depthShift(env), pokes,
       bed: { show: bedShow, ember, fire: 0.9 * (0.85 + 0.15 * wave(T * 6)), cold, turn: env.duoTurn || 0 },
-      scene: sceneLast ? { name: sceneLast[0], show: sceneShow, values: sceneLast[1] } : null,
       render: !env.skipRender
     });
     if (!drawn) return false;
@@ -1414,9 +1333,6 @@
     const v = view(env);
     if (result.flash > 0) glowDot(ctx, v.X(0), v.Y(0.7), v.R * 1.15, env.colors.light, 0.4 * result.flash);
     if (result.inner !== undefined) glowDot(ctx, v.X(0), v.Y(CENTER), v.R * (0.52 + 0.08 * result.inner), env.colors.primary, 0.2 + 0.22 * result.inner);
-    if (result.flints > 0) for (const side of [-1, 1]) glowDot(ctx, v.X(side * 0.56), v.Y(state.hitY), v.R * 0.2, [255, 250, 225], result.flints);
-    if (arcs.length) drawArcs(ctx, v, env.colors);
-    if (flakes.length) drawFlakes(ctx, v, env.colors);
     ctx.restore();
     return true;
   }
@@ -1429,7 +1345,6 @@
       smoulder = 3.4;
       type = '';
       state = {};
-      arcs = [];
       events.length = 0;
     }
     burn = {};
@@ -1468,7 +1383,6 @@
     ember = lerpTo(ember, 0.92 + 0.14 * Math.sin(T * 1.25) + 0.35 * gather + (env.stoke || 0) * 0.5, gather || env.stoke ? 6 : 0.7, real);
     cold = lerpTo(cold, 1 - 0.6 * gather, 0.35, real);
     bedShow = lerpTo(bedShow, 1, 1.6, real);
-    sceneShow = lerpTo(sceneShow, 0, 1.6, real);
     const warm = env.time < warmUntil;
     if (env.skipRender && !warm) return true;
     const drawn = sim.frame({
@@ -1478,7 +1392,6 @@
         : { ...SIM, soot: 0.9, smoke: 0.5, smokeFade: 0.7, cool: 2.3, coolHot: 0.5, lift: 11, draft: [0.3, 0.3], stretch: 3, stiff: 6, swirl: 6, wild: 5, mottle: 1.3, exposure: 1.15, baseY: toV(0) },
       colors: dress(env.colors || EMBER_COLORS), up: env.up || [0, 1], pokes,
       bed: { show: bedShow * (env.dim ?? 1), ember, fire: 0.12 + 0.5 * gather + 0.4 * (env.stoke || 0), cold, colors: dress(env.colors || EMBER_COLORS) },
-      scene: sceneLast && sceneShow > 0.01 ? { name: sceneLast[0], show: sceneShow, values: sceneLast[1] } : null,
       render: !env.skipRender
     });
     if (!drawn) return false;
@@ -1506,14 +1419,11 @@
       push(x, 0.02, 0, 0.8 * strength, 0.22);
       burst(x, 0.04, Math.round(12 * strength), { speed: [0.7, 2.1], fan: 0.36, life: [0.5, 1.2] });
     },
-    prepare: () => Boolean(getSim()?.prepare()),
     set quality(value) { if (sim) sim.quality = value; },
     get quality() { return sim?.quality ?? 1; },
     reset() {
       type = '';
       state = {};
-      flakes = [];
-      arcs = [];
       puffs = [];
       smoulder = 0;
       events.length = 0;

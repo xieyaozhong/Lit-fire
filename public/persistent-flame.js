@@ -296,18 +296,12 @@
     colorsAt = 0;
   }).observe(button, { attributes: true, attributeFilter: ['class', 'data-flame-type', 'data-flame-variant'] });
 
-  // 畫面先出來，再準備引擎（編譯著色器要一點時間）；場景用的著色器趁空檔一個一個編
+  // 畫面先出來，再準備引擎（編譯著色器要一點時間）
   window.setTimeout(() => {
     const engine = fluid();
     hearth.engine = forced !== 'classic' && engine?.supported ? 'fluid' : 'classic';
     document.documentElement.dataset.fire = hearth.engine;
     resize();
-    if (hearth.engine !== 'fluid') return;
-    const idle = window.requestIdleCallback || ((run) => window.setTimeout(run, 300));
-    const warm = () => {
-      if (hearth.engine === 'fluid' && engine.prepare()) window.setTimeout(() => idle(warm), 260);
-    };
-    window.setTimeout(() => idle(warm), 1800);
   }, 60);
   frames.request(frame);
 })();

@@ -16,9 +16,9 @@ const only = (process.argv.find((item) => item.startsWith('--only=')) || '').sli
 const CELL = compare ? 130 : 240;
 // 每種火拍第幾秒的樣子
 const AT = {
-  ember: 3.6, azure: 2.8, dream: 3.6, forest: 2.8, spark: 3.2, rainbow: 2, frost: 5.2,
-  thunder: 2.8, tide: 2.6, moon: 4, phoenix: 2, heart: 3.6, echo: 4, 'blue-party': 2.4,
-  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2
+  ember: 3.6, azure: 3.6, dream: 4.9, forest: 4.6, spark: 3.6, rainbow: 3.6, frost: 3,
+  thunder: 1.2, tide: 3.8, moon: 1.5, phoenix: 4.6, heart: 3.6, echo: 2.4, 'blue-party': 2.4,
+  dawn: 7, sakura: 3.8, galaxy: 4.6, dark: 3.6, 'pure-spark': 4.4, aurora: 4.2, flint: 2.4
 };
 const TIMES = [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.2];
 

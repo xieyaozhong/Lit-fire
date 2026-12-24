@@ -430,7 +430,7 @@
     lastCue[name] = now;
     const bus = ambientBus;
     if (name === 'thunder') {
-      // 劈下來的電弧：嘶嘶的高頻＋低沉的雷鳴
+      // 火脈一瞬間劈上去：嘶嘶的高頻＋低沉的雷鳴
       const size = detail.size || 1;
       noise({ dur: 0.22 * Math.sqrt(size), gain: 0.22 * Math.min(1.6, size), attack: 0.002, type: 'highpass', freq: 1500, q: 0.6, bus });
       tone({ type: 'sawtooth', freq: 70, freqEnd: 40, dur: 0.25, gain: 0.06, attack: 0.002, bus });
@@ -459,11 +459,10 @@
       const size = detail.size || 1;
       noise({ dur: 1.5, gain: 0.2 * size, attack: 0.16, type: 'lowpass', freq: 420, freqEnd: 1900, q: 0.6, bus, release: 1.5 });
       noise({ at: 0.22, dur: 1.1, gain: 0.07 * size, attack: 0.05, type: 'highpass', freq: 3000, q: 0.5, bus, release: 1.2 });
-    } else if (name === 'drip') {
-      // 一滴火掉進火裡：圓圓的一聲
-      const size = detail.size || 1;
-      tone({ freq: 210 / size, freqEnd: 520 / size, dur: 0.16, gain: 0.1 * size, attack: 0.006, bus });
-      noise({ at: 0.05, dur: 0.3 * size, gain: 0.06 * size, attack: 0.02, type: 'lowpass', freq: 900, freqEnd: 300, q: 0.7, bus });
+    } else if (name === 'freeze') {
+      // 火凍住的那一下：幾聲又細又高、慢慢散掉的結晶聲
+      [2093, 2637, 3136, 3951].forEach((freq, i) => tone({ freq, at: i * 0.05, dur: 1, gain: 0.02, attack: 0.002, bus }));
+      noise({ dur: 0.3, gain: 0.03, attack: 0.03, type: 'highpass', freq: 5200, q: 0.5, bus, release: 0.5 });
     } else if (name === 'rebirth') {
       noise({ dur: 1.2, gain: 0.35, attack: 0.05, type: 'lowpass', freq: 200, freqEnd: 3200, q: 0.8, bus, release: 1.2 });
       tone({ freq: 90, freqEnd: 40, dur: 0.5, gain: 0.3, attack: 0.01, bus });

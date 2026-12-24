@@ -875,62 +875,10 @@
     return { buoyancy: 1.1, turbulence: 0.5 };
   }
 
-  /** 霜晶火：安靜的冷火，火舌又細又直；冷卻的餘燼凝結成冰晶慢慢飄落，火底冒出貼地的寒氣。 */
+  /** 霜晶火：安靜的冷火，火舌又細又直。 */
   function frost(ctx, base, env, dt) {
-    const { cx, baseY, radius } = env;
-    flameBody(env, dt, { rate: 130, spread: 0.09, rise: [0.3, 0.5], life: [0.75, 1.05], size: [0.06, 0.09], stretch: 2.4 });
-    for (const p of particles) {
-      if (p.kind !== 'fire' || p.crystalChecked || p.age / p.life < 0.6) continue;
-      p.crystalChecked = true;
-      if (Math.random() < 0.05 * B('crystals', 1) && particles.filter((q) => q.kind === 'crystal').length < 26 * Math.max(1, B('crystals', 1))) {
-        emit({ kind: 'crystal', x: p.x, y: p.y, vx: p.vx * 0.3, vy: 0, life: rand(2, 3), size: rand(0.028, 0.045) * radius, rotation: Math.random() * TAU, spin: rand(-1, 1), phase: Math.random() * TAU });
-      }
-    }
-    const mist = spawnCount(18 * B('mist', 1), dt, 'mist');
-    for (let i = 0; i < mist; i += 1) {
-      emit({ x: cx + rand(-0.12, 0.12) * radius, y: baseY, vx: rand(-0.25, 0.25) * radius, vy: -0.03 * radius, life: rand(1.6, 2.4), size: rand(0.14, 0.22) * radius, stretch: 0.8, alpha: 0.14, heatBias: 0.55, buoyancy: 0.05, damping: 0.8, turbulence: 0.2 });
-    }
+    flameBody(env, dt, { rate: 150, spread: 0.1, rise: [0.34, 0.6], life: [0.75, 1.1], size: [0.05, 0.08], stretch: 2.8 });
     return { buoyancy: 0.8, turbulence: 0.3 };
-  }
-
-  function stepCrystal(p, dt, env) {
-    p.age += dt;
-    if (p.age >= p.life) return false;
-    p.vy += (env.radius * 0.06 - p.vy) * dt * 0.8;
-    p.vx *= Math.exp(-1.5 * dt);
-    p.x += p.vx * dt + Math.sin(p.age * 2 + p.phase) * env.radius * 0.01 * dt;
-    p.y += p.vy * dt;
-    p.rotation += p.spin * dt;
-    return true;
-  }
-
-  function drawCrystal(ctx, base, p, t) {
-    const alpha = Math.min(1, t / 0.1) * (1 - t) ** 0.8 * (0.7 + 0.3 * Math.sin(p.age * 8 + p.phase));
-    const scale = base.a;
-    const c = Math.cos(p.rotation);
-    const s = Math.sin(p.rotation);
-    ctx.setTransform(scale * c, scale * s, -scale * s, scale * c, base.e + scale * p.x, base.f + scale * p.y);
-    ctx.globalAlpha = alpha * 0.5;
-    ctx.drawImage(sprites[1], -p.size * 2, -p.size * 2, p.size * 4, p.size * 4);
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = rgba(mix(lastColors.light, [255, 255, 255], 0.5), 1);
-    ctx.lineWidth = p.size * 0.16;
-    ctx.beginPath();
-    for (let k = 0; k < 3; k += 1) {
-      const a = (k / 3) * Math.PI;
-      const dx = Math.cos(a) * p.size;
-      const dy = Math.sin(a) * p.size;
-      ctx.moveTo(-dx, -dy);
-      ctx.lineTo(dx, dy);
-      for (const sign of [-1, 1]) {
-        const bx = dx * 0.55 * sign;
-        const by = dy * 0.55 * sign;
-        const ba = a + Math.PI / 4;
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + Math.cos(ba) * p.size * 0.3 * sign, by + Math.sin(ba) * p.size * 0.3 * sign);
-      }
-    }
-    ctx.stroke();
   }
 
   /** 雷脈火：電弧在火焰上竄動；每隔一陣子火焰放電，一道閃電從火尖往上劈出。 */
@@ -1107,25 +1055,10 @@
       }
     }
 
-    // 月光火路：月亮正下方的海面上閃爍的小火光
-    const moonX = cx + radius * 0.28;
-    const moonlight = B('moonlight', 1);
-    const glitter = spawnCount((26 + 20 * calm) * moonlight, dt, 'glitter');
-    for (let i = 0; i < glitter; i += 1) {
-      const x0 = moonX + rand(-0.12, 0.12) * radius * (1 + Math.random());
-      const point = surface(2, x0);
-      const depth = rand(0, 0.22) * radius;
-      emit({ kind: 'spark', x: point.x + rand(-0.03, 0.03) * radius, y: point.y + depth, vx: rand(-0.02, 0.02) * radius, vy: 0, life: rand(0.18, 0.45), size: rand(0.012, 0.022) * radius * (1 - depth / (radius * 0.3)), gravity: 0, alpha: 1, heatBias: 0 });
-    }
-
     return {
       buoyancy: 0.9,
       turbulence: 0.4,
       before: (c) => {
-        // 天上牽動潮汐的月亮：一團柔和的光
-        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.32, env.colors.light, (0.12 + 0.08 * calm) * moonlight);
-        coreGlow(c, moonX, cy - radius * 0.48, radius * 0.1, mix(env.colors.light, [255, 255, 255], 0.6), Math.min(0.7, (0.32 + 0.1 * calm) * moonlight));
-
         samples.forEach((points, li) => {
           const layer = layers[li];
           const top = level + layer.offset * radius - radius * 0.06;
@@ -1546,7 +1479,6 @@
       else if (p.kind === 'star') alive = stepStar(p, dt);
       else if (p.kind === 'spark') alive = stepSpark(p, dt, env);
       else if (p.kind === 'mote') alive = stepMote(p, dt, env);
-      else if (p.kind === 'crystal') alive = stepCrystal(p, dt, env);
       else alive = stepFire(p, dt, env, config);
       if (!alive) particles.splice(index, 1);
     }
@@ -1573,7 +1505,6 @@
       const t = p.age / p.life;
       if (p.kind === 'petal') drawPetalEmber(ctx, base, p, t);
       else if (p.kind === 'star') drawStar(ctx, base, p, t);
-      else if (p.kind === 'crystal') drawCrystal(ctx, base, p, t);
     }
     if (arcs.length) drawArcs(ctx, base, dt);
     ctx.setTransform(base);
