@@ -425,7 +425,7 @@
    * 退潮時整片伏下來，貼著炭輕輕晃。手機一傾，火就往低的那一邊湧。
    */
   function tide() {
-    const swing = 0.5 - 0.5 * Math.cos((T / 11) * TAU + 0.9);
+    const swing = 0.5 - 0.5 * Math.cos((T / 11) * TAU + 1.75); // 點著的時候正在漲潮
     const flood = swing * swing * (3 - 2 * swing);
     const tall = B('waves', 1);
     const slosh = state.slosh ??= { a: 0, v: 0 };
@@ -434,18 +434,18 @@
     slosh.v += (-15 * (slosh.a - want) - 1.6 * slosh.v) * DT;
     slosh.a = clamp(slosh.a + slosh.v * DT, -0.9, 0.9);
     const full = Math.min(1.1, vigor);
-    const base = (0.09 + 0.15 * flood + B('depth', 0) * 0.6) * full;
+    const base = (0.12 + 0.13 * flood + B('depth', 0) * 0.6) * full;
     state.next ??= 0.1;
     state.waves ??= [];
-    if (T > state.next && flood > 0.12) {
-      state.waves.push({ x: -1.5, high: rand(0.88, 1.12), far: (state.turn = 1 - (state.turn || 0)) });
+    if (T > state.next && flood > 0.05) {
+      state.waves.push({ x: state.waves.length ? -1.5 : -1.2, high: rand(0.88, 1.12), far: (state.turn = 1 - (state.turn || 0)) });
       state.next = T + rand(1.2, 1.6);
     }
     for (const w of state.waves) {
       w.x += DT * (0.5 + 0.26 * flood) * (w.far ? 0.86 : 1);
       const grow = clamp((w.x + 1.3) / 1.1) ** 1.1;
       const fall = clamp((w.x - 0.3) / 0.55);
-      w.amp = 0.6 * tall * w.high * (0.3 + 0.7 * flood) * grow * (1 - fall) ** 1.2 * full * (w.far ? 0.8 : 1);
+      w.amp = 0.6 * tall * w.high * (0.34 + 0.66 * flood) * grow * (1 - fall) ** 1.2 * full * (w.far ? 0.8 : 1);
       w.curl = clamp((w.x + 0.5) / 0.75) * (1 - clamp((w.x - 0.42) / 0.25)); // 浪頭捲到多少
       if (w.x > 0.32 && !w.broke) {
         w.broke = true;
