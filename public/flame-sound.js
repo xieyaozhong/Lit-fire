@@ -218,7 +218,7 @@
   }
 
   // ---------- 燃燒中的環境聲 ----------
-  // roar：火的低沉呼呼聲（濾波頻率、音量）；pops：每秒劈啪數；wind：風聲；water：浪聲（10 秒一漲退）；
+  // roar：火的低沉呼呼聲（濾波頻率、音量）；pops：每秒劈啪數；wind：風聲；water：浪聲（11 秒一漲退）；
   // buzz：電流嗡嗡聲；air：高頻空氣聲；twinkle：每秒閃爍音數（音高範圍）；drone：低沉的暗湧。
   const AMBIENT = {
     ember: { roar: [480, 0.05], pops: 8 },
@@ -292,11 +292,11 @@
       sources.push(wind.source, lfo(wind.filter.frequency, 0.13, 380), lfo(wind.amp.gain, 0.21, profile.wind * 0.6));
     }
     if (profile.water) {
-      // 潮汐火 10 秒漲退一次：浪聲也跟著一起起落
+      // 潮汐火 11 秒漲退一次：浪聲也跟著一起起落
       const water = loopNoise('lowpass', 650, 0.6, profile.water * 0.55);
-      sources.push(water.source, lfo(water.amp.gain, 0.1, profile.water * 0.45), lfo(water.filter.frequency, 0.1, 260));
+      sources.push(water.source, lfo(water.amp.gain, 1 / 11, profile.water * 0.45), lfo(water.filter.frequency, 1 / 11, 260));
       const fizz = loopNoise('highpass', 3200, 0.5, profile.water * 0.12);
-      sources.push(fizz.source, lfo(fizz.amp.gain, 0.1, profile.water * 0.1));
+      sources.push(fizz.source, lfo(fizz.amp.gain, 1 / 11, profile.water * 0.1));
     }
     if (profile.air) {
       const air = loopNoise('highpass', 5200, 0.4, profile.air);
@@ -454,6 +454,16 @@
       // 歸藍趴火的節拍：輕輕的大鼓，每兩拍加一下沙沙的鈸
       tone({ freq: 120, freqEnd: 45, dur: 0.16, gain: 0.18, attack: 0.003, bus });
       if ((detail.index || 0) % 2) noise({ dur: 0.04, gain: 0.05, attack: 0.001, type: 'highpass', freq: 7500, q: 0.5, bus, release: 0.06 });
+    } else if (name === 'surf') {
+      // 火浪捲下來、摔碎：一陣由低往高散開的沙沙聲
+      const size = detail.size || 1;
+      noise({ dur: 1.5, gain: 0.2 * size, attack: 0.16, type: 'lowpass', freq: 420, freqEnd: 1900, q: 0.6, bus, release: 1.5 });
+      noise({ at: 0.22, dur: 1.1, gain: 0.07 * size, attack: 0.05, type: 'highpass', freq: 3000, q: 0.5, bus, release: 1.2 });
+    } else if (name === 'drip') {
+      // 一滴火掉進火裡：圓圓的一聲
+      const size = detail.size || 1;
+      tone({ freq: 210 / size, freqEnd: 520 / size, dur: 0.16, gain: 0.1 * size, attack: 0.006, bus });
+      noise({ at: 0.05, dur: 0.3 * size, gain: 0.06 * size, attack: 0.02, type: 'lowpass', freq: 900, freqEnd: 300, q: 0.7, bus });
     } else if (name === 'rebirth') {
       noise({ dur: 1.2, gain: 0.35, attack: 0.05, type: 'lowpass', freq: 200, freqEnd: 3200, q: 0.8, bus, release: 1.2 });
       tone({ freq: 90, freqEnd: 40, dur: 0.5, gain: 0.3, attack: 0.01, bus });

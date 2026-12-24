@@ -105,6 +105,41 @@
         o = vec4(max(c, 0.) * mask, a * mask);
       }`;
 
+  // 液態的火：火絲順著流動的方向拉長、打結、又鬆開；亮的地方白熱，絲與絲之間暗下去。
+  // q：x 是沿著液面走的方向、y 是往深處；d 是離表面多深；heat 是整體多熱
+  const MOLTEN = `
+      ${COLORS2}
+      uniform float uDuo;
+      float side;
+      // 比一般的火濃：暗的地方不是變灰，是沉成更深、更飽和的顏色
+      vec3 rich(vec3 white, vec3 light, vec3 main, vec3 low, float t) {
+        low /= max(max(low.r, low.g), max(low.b, .01));
+        vec3 deep = low * low;
+        vec3 c = mix(deep * low * .5, deep, smoothstep(0., .26, t));
+        c = mix(c, mix(low, main, .35), smoothstep(.2, .5, t));
+        c = mix(c, main, smoothstep(.44, .7, t));
+        c = mix(c, light, smoothstep(.66, .88, t));
+        return mix(c, white, smoothstep(.86, 1., t));
+      }
+      vec3 hot(float t) {
+        vec3 c = rich(uWhite, uLight, uPrimary, uSecondary, t);
+        return uDuo > 0. ? mix(c, rich(uTwo[0], uTwo[1], uTwo[2], uTwo[3], t), side) : c;
+      }
+      float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
+      vec3 molten(vec2 q, float d, float heat) {
+        float t = uTime * .22;
+        vec2 a = vec2(fbm(q * vec2(.9, .8) + vec2(t, 3.1)), fbm(q * vec2(.9, .8) + vec2(5.2, -t * .8))) - .5;
+        vec2 b = q + a * vec2(2.6, 3.4) + vec2(-t * .5, t * .3);
+        vec2 e = b + (vec2(vnoise(b * 1.7 + t), vnoise(b * 1.7 + 8.3 - t)) - .5) * vec2(.9, 1.1);
+        float f = fbm(e * vec2(.62, 1.15)), g = fbm(e * vec2(1.5, 3.1) + 4.7);
+        side = smoothstep(.42, .58, a.x * .8 + f); // 融合火：兩種顏色像油和水，纏在一起卻不混
+        float strand = pow(max(0., 1. - abs(f - .5) * 4.6), 2.2);
+        float hair = pow(max(0., 1. - abs(g - .5) * 4.2), 2.6);
+        float deep = exp(-d * 1.15);
+        float glow = heat * (.05 + .54 * strand + .32 * hair * (.25 + strand) + .24 * smoothstep(.5, .8, f)) * (.26 + .92 * deep);
+        return hot(clamp(.03 + glow * .92, 0., 1.)) * (.16 + 1.5 * glow * (.75 + .4 * glow));
+      }`;
+
   const SHADERS = {
     // 空氣：被自己帶著走、熱的往上浮、順著火種的方向流
     velocity: `${HEAD2}
@@ -515,51 +550,62 @@
         color *= mix(.12, 1., smoothstep(-.4, -.1, p.y)) * smoothstep(1., .93, ring);
         o = vec4(max(color, 0.), 1.) * cover * smoothstep(1., .985, ring) * uShow;
       }`,
-    // 海：三層浪、月亮、碎在水上的月光
+    // 潮汐：一整盆液態的火。液面的高低由 fluid-fire.js 算好（96 點），浪頭往前傾、捲下來；火珠靠近液面就會融進去
     sea: `${SCENE}
-      uniform vec4 uWave[3]; // 高度、浪高、疏密、相位
-      uniform float uFlood, uMoon;
-      float crest(float a) { return 2. * pow(.5 + .5 * sin(a), 1.7) - 1.; }
-      float wave(float x, vec4 w) {
-        return w.x + w.y * (.62 * crest(x * w.z - w.w) + .26 * crest(x * w.z * 2.17 - w.w * 1.43 + 1.3) + .12 * sin(x * w.z * 4.3 - w.w * 2.2 + 4.1));
+      ${MOLTEN}
+      uniform vec4 uSurf[24], uDrop[14];
+      uniform vec4 uFlow; // 平均液面、液面傾斜、漂了多遠、浪頭往前傾多少
+      uniform float uFlood;
+      float at(int i) { i = clamp(i, 0, 95); return uSurf[i >> 2][i & 3]; }
+      float surf(float x) {
+        float f = clamp((x + 1.05) * 45.238, 0., 95.);
+        int i = int(f);
+        f -= float(i);
+        float a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+        return b + .5 * f * (c - a + f * (2. * a - 5. * b + 4. * c - d + f * (3. * (b - c) + d - a)));
       }
       void main() {
         vec2 p = (uv - .5) * uSpan;
-        if (length(p) > 1.01) { o = vec4(0.); return; }
-        vec2 m = vec2(.3, .5);
-        float dm = length(p - m);
-        // 夜空與月
-        vec3 c = mix(uDark * .1, uSecondary * .13, smoothstep(.9, -.2, p.y));
-        c += vec3(.8, .9, 1.) * stars(p, 13.) * .55 * smoothstep(-.1, .3, p.y);
-        float cloud = fbm(vec2(p.x * 1.7 - uTime * .03, p.y * 4.5));
-        c += mix(uSecondary, uPrimary, .4) * smoothstep(.5, .85, cloud) * .14 * smoothstep(-.1, .4, p.y);
-        vec3 moon = mix(uLight, vec3(1.), .55);
-        float face = smoothstep(.135, .128, dm);
-        c = mix(c, moon * (.82 + .25 * fbm(p * 13.)), face * min(1., uMoon));
-        c += moon * (exp(-dm * 6.5) * .3 + exp(-dm * 2.1) * .1) * uMoon;
-        // 由遠到近三層
-        for (int i = 0; i < 3; i++) {
-          float f = float(i);
-          float h = wave(p.x, uWave[i]);
-          float d = h - p.y;
-          float cover = smoothstep(-.004, .006, d);
-          float depth = clamp(d * (2.6 - f * .5), 0., 1.);
-          vec3 water = mix(uSecondary * (.34 + .1 * f), uDark * .12, smoothstep(0., .8, depth));
-          // 浪峰的薄處透光
-          float high = clamp((h - uWave[i].x) / max(uWave[i].y, 1e-3) * .5 + .5, 0., 1.);
-          water += uPrimary * exp(-d * 17.) * (.18 + .6 * high * high) * (.55 + .6 * uFlood);
-          // 水面橫向的波光
-          float persp = 9. + 26. * depth;
-          float ripple = vnoise(vec2(p.x * (7. + f * 3.) + sin(p.y * 24. + uTime) * .35, mix(d, uWave[i].x - p.y, .55) * persp * 2.6 + uTime * (.5 + f * .25)));
-          water += uPrimary * pow(ripple, 5.) * (.42 - .28 * depth) * (.55 + .45 * uFlood);
-          // 月光在水上碎成一條光路
-          float lane = exp(-pow((p.x - m.x) / (.07 + (uWave[0].x + .1 - p.y) * .34), 2.));
-          float glint = pow(vnoise(vec2((p.x - m.x) * 17., d * persp * 3.4 - uTime * 1.7 + f * 7.)), 5.5);
-          water += moon * lane * glint * 2.3 * uMoon * (1.1 - .55 * uFlood);
-          c = mix(c, water, cover);
-          c += mix(uPrimary, uLight, .55) * exp(-abs(d) * 85.) * (.28 + .5 * high) * (.5 + .16 * f);
+        float wall = 1. - length(p);
+        if (wall < -.01) { o = vec4(0.); return; }
+        float ca = cos(uFlow.y), sa = sin(uFlow.y);
+        p = mat2(ca, sa, -sa, ca) * p; // 手機傾斜時，液面還是平的
+        float level = uFlow.x;
+        float climb = .035 * exp(-max(wall, 0.) * 22.); // 貼著鐵環的地方，液體會往上爬一點
+        float q = max(0., p.y - level - .05);
+        float x = p.x - .3 * (1. - exp(-uFlow.w * q * q * (1. + 1.6 * q) / .3));
+        float h = surf(x) + climb;
+        float slope = (surf(x + .012) - surf(x - .012)) / .024;
+        float s = (p.y - h) / sqrt(1. + .8 * slope * slope);
+        float body = s;
+        if (p.y > level - .2) for (int i = 0; i < 14; i++) if (uDrop[i].z > 0.) s = smin(s, length(p - uDrop[i].xy) - uDrop[i].z, .055);
+        float drops = smoothstep(.0, .03, body - s);
+        // 浪的大樣子（抹平一點），火絲跟著它彎
+        float broad = (surf(x - .2) + surf(x - .1) + surf(x) + surf(x + .1) + surf(x + .2)) * .2;
+
+        // 空氣：被下面的火照亮
+        vec3 c = uDark * .05 + hot(.1) * exp(-max(s, 0.) * 3.) * (.16 + .3 * uFlood);
+        // 後面那一道液面
+        float hb = level + .07 + climb + (surf(p.x * .8 + .16) - level) * .5 + .012 * sin(p.x * 9. - uTime * 1.7);
+        float back = hb - p.y;
+        if (back > -.03 && s > -.02) {
+          vec3 skin = molten(vec2(p.x * 1.6 - uFlow.z * 1.2, back * 22.), .1, .75);
+          c = mix(c, skin * .8, smoothstep(-.004, .008, back));
+          c += hot(.72) * exp(-abs(back) * 60.) * .4;
         }
-        finish(c, 1., p);
+        if (s < .03) {
+          float d = max(-s, 0.);
+          float D = max(d, (broad - p.y) * .8);
+          float high = clamp((broad - level) * 3.4, 0., 1.);
+          vec3 fire = molten(vec2(x * 1.25 - uFlow.z, (broad - p.y) * 3.3), D, .98 + .22 * uFlood + .5 * high * exp(-D * 3.));
+          // 浪薄的地方整個燒透
+          fire += hot(.5) * high * exp(-d * 7.) * .6;
+          fire = mix(fire, hot(.74) * 1.15, drops);
+          c = mix(c, fire, smoothstep(.004, -.004, s));
+          c += hot(.93) * exp(-abs(s) * 52.) * (.42 + .6 * high); // 燒著的表面
+          c += hot(.55) * exp(-max(wall, 0.) * 26.) * .3 * smoothstep(.0, -.02, s); // 鐵環邊的反光
+        }
+        finish(c, 1., (uv - .5) * uSpan);
       }`,
     // 極光：光幕是一條會摺的緞帶，摺起來的地方最亮
     aurora: `${SCENE}
@@ -608,39 +654,179 @@
         c = mix(c, vec3(.008, .012, .022) + (low * .16 * snow + mid * .05) * uGain * (.5 + .8 * fbm(vec2(p.x * 8., p.y * 26.))), land);
         finish(c, 1., p);
       }`,
-    // 日出：太陽、雲與地平線
+    // 破曉：一片熔化的火海，太陽是從裡面浮起來的一大滴火。離開液面時拉出一條頸子，斷開以後還會抖
     sun: `${SCENE}
-      uniform float uSunY, uSunR, uRise, uHorizon;
+      ${MOLTEN}
+      uniform vec4 uSurf[24], uDrop[14];
+      uniform vec4 uFlow; // 平均液面、液面傾斜、漂了多遠、（沒用到）
+      uniform vec4 uSun; // 中心 x, y、半徑、拉長多少
+      uniform vec4 uShake; // 抖動：兩瓣、三瓣、轉到哪裡、還黏著多少
+      uniform float uRise;
+      float at(int i) { i = clamp(i, 0, 95); return uSurf[i >> 2][i & 3]; }
+      float surf(float x) {
+        float f = clamp((x + 1.05) * 45.238, 0., 95.);
+        int i = int(f);
+        f -= float(i);
+        float a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+        return b + .5 * f * (c - a + f * (2. * a - 5. * b + 4. * c - d + f * (3. * (b - c) + d - a)));
+      }
+      void main() {
+        vec2 p = (uv - .5) * uSpan;
+        float wall = 1. - length(p);
+        if (wall < -.01) { o = vec4(0.); return; }
+        float ca = cos(uFlow.y), sa = sin(uFlow.y);
+        p = mat2(ca, sa, -sa, ca) * p;
+        float climb = .035 * exp(-max(wall, 0.) * 22.);
+        float h = surf(p.x) + climb;
+        float slope = (surf(p.x + .012) - surf(p.x - .012)) / .024;
+        float sea = (p.y - h) / sqrt(1. + slope * slope);
+        // 太陽：一滴火，會抖、會被拉長
+        vec2 v = p - uSun.xy;
+        vec2 e = vec2(v.x * (1. + .5 * uSun.w), v.y / (1. + uSun.w));
+        float ang = atan(e.x, -e.y);
+        float r = uSun.z * (1. + uShake.x * cos(ang * 2.) + uShake.y * cos(ang * 3. + 1.));
+        float d0 = length(e);
+        float ball = d0 - r;
+        float round_ = ball;
+        for (int i = 0; i < 14; i++) if (uDrop[i].z > 0.) ball = smin(ball, length(p - uDrop[i].xy) - uDrop[i].z, .05);
+        float drops = smoothstep(.0, .025, round_ - ball); // 滴下來的小火珠：整顆都是亮的
+        float s = smin(sea, ball, .02 + .26 * uShake.w);
+        float who = smoothstep(-.05, .05, sea - ball) * smoothstep(-.05, .07, p.y - h); // 1 是太陽、0 是火海（還在底下的部分只是一團光）
+
+        // 天：被火照亮的熱氣，越靠近太陽越亮；光芒從太陽裡往外流
+        float far = max(length(v) - uSun.z, 0.);
+        vec3 c = uDark * (.05 + .1 * uRise) * exp(-max(sea, 0.) * 1.1);
+        c += hot(.2) * exp(-far * (4.4 - 1.6 * uRise)) * (.2 + .5 * uRise);
+        c += hot(.5) * exp(-far * 11.) * (.2 + .34 * uRise);
+        c += hot(.24) * exp(-max(sea, 0.) * 9.) * .3;
+        vec2 way = v / max(length(v), .001); // 用方向當座標，繞一圈才不會有接縫
+        way += vec2(-way.y, way.x) * sin(far * 4. - uTime * .5) * .05;
+        float ray = pow(vnoise(way * 3.4 + vec2(uTime * .09, 4.)), 2.4) + .8 * pow(vnoise(way * 8.5 + vec2(9., -uTime * .16)), 3.);
+        c += hot(.4) * ray * exp(-far * 2.5) * uRise * smoothstep(.0, .12, far) * .55;
+
+        // 後面那一道液面
+        float back = h + .055 + .012 * sin(p.x * 8. + uTime * .9) - p.y;
+        if (back > -.03 && s > -.02) {
+          float lane = exp(-pow((p.x - uSun.x) / (.2 + uSun.z * .5), 2.)) * uRise;
+          vec3 skin = molten(vec2(p.x * 1.4 - uFlow.z * 1.2, back * 24.), .1, .7 + .7 * lane);
+          c = mix(c, skin * (.8 + .5 * lane), smoothstep(-.004, .008, back) * (1. - who));
+          c += hot(.74) * exp(-abs(back) * 60.) * (.35 + .6 * lane) * (1. - who);
+        }
+        if (s < .03) {
+          float d = max(-s, 0.);
+          vec3 fire = vec3(0.);
+          if (who < .99) {
+            // 太陽正下方的火海最亮：光順著液面流下來
+            float lane = exp(-pow((p.x - uSun.x) / (.16 + d * .5 + uSun.z * .4), 2.)) * (.25 + .75 * uRise) + .8 * exp(-pow(length(v) / (uSun.z * 1.1), 2.));
+            fire = molten(vec2(p.x * 1.25 - uFlow.z, (h - p.y) * -3.), max(h - p.y, 0.), .86 + .75 * lane) * (.85 + .5 * lane);
+          }
+          if (who > .01) {
+            // 把火絲包在一顆球上，看起來才是一滴，不是一張圓紙片
+            vec2 n = e / max(r, .02);
+            float z = sqrt(max(0., 1. - dot(n, n)));
+            vec2 wrap = vec2(atan(n.x, z + .25) * 1.25 + uShake.z, n.y * 1.3 - uTime * .1);
+            vec3 drop = molten(wrap, (1. - z) * .5, 1.15 + .35 * z) * .85;
+            drop += hot(.2 + .2 * z + .06 * uRise) * (.42 + .42 * z); // 整滴都是熱的，中心最亮
+            fire = mix(fire, mix(drop, hot(.78) * 1.15, drops), who);
+          }
+          c = mix(c, fire, smoothstep(.004, -.004, s));
+          c += hot(.93) * exp(-abs(s) * 50.) * (.5 + .4 * who);
+          c += hot(.55) * exp(-max(wall, 0.) * 26.) * .3 * smoothstep(.0, -.02, s);
+        }
+        finish(c, 1., (uv - .5) * uSpan);
+      }`,
+    // 純正星火：一盞安靜的火，映在一片靜水上。火是一層薄薄的殼，火絲繞著它慢慢轉；外面披著幾層紗，火心有一顆星
+    star: `${SCENE}
+      ${COLORS2}
+      uniform vec4 uBody; // 火根的高度、火有多高、多寬、火尖偏多少
+      uniform vec4 uStar; // 星的高度（火身的幾成）、多大、多亮、水面的高度
+      uniform vec4 uVeil; // 紗有多開、火絲多明顯、整體多亮、暈
+      uniform float uDuo;
+      vec3 tone(float t, float side) {
+        // 深金 → 金 → 淡金 → 白：暗的地方濃，不會發綠、發灰
+        vec3 low = uDuo > 0. ? mix(uSecondary, uTwo[3], side) : uSecondary;
+        vec3 main = uDuo > 0. ? mix(uPrimary, uTwo[2], side) : uPrimary;
+        vec3 deep = low * low * vec3(1., .82, .7);
+        vec3 c = mix(deep * .55, deep, smoothstep(0., .2, t));
+        c = mix(c, low, smoothstep(.16, .5, t));
+        c = mix(c, main, smoothstep(.45, .78, t));
+        return mix(c, vec3(1., .995, .97), smoothstep(.72, 1., t));
+      }
+      float axis(float u) { return uBody.w * u * u + .010 * sin(u * 5. - uTime * 1.9) * u; }
+      float wide(float u) { return 1.86 * pow(u, .62) * pow(max(1. - u, 0.), .98); }
+      /** 火身的光（預乘）。 */
+      vec3 flame(vec2 p) {
+        vec3 sum = vec3(0.);
+        for (int k = 4; k >= 0; k--) {
+          float f = float(k);
+          float grow = 1. + f * uVeil.x;
+          float u = (p.y - uBody.x + .016 * f) / (uBody.y * (1. + .075 * f));
+          if (u <= 0. || u >= 1.) continue;
+          float w = uBody.z * wide(u) * grow + .004;
+          float n = (p.x - axis(u)) / w;
+          float soft = smoothstep(1., k == 0 ? .55 : .8, abs(n));
+          if (soft <= 0.) continue;
+          n = clamp(n, -.999, .999);
+          float turn = asin(n), spin = k % 2 == 0 ? 1. : -1.;
+          // 薄殼：從側面看過去，邊緣疊得厚、中間透；越往上越實
+          float hollow = k == 0 ? mix(.9, .1, smoothstep(.08, .5, u)) : .93 - .02 * f;
+          float path = sqrt(1. - n * n) - sqrt(max(0., hollow * hollow - n * n));
+          // 火絲：順著火殼往上流，慢慢繞著軸轉
+          float th = turn * 1.5 + spin * (u * 2.4 + uTime * .15) + f * 2.3;
+          float strand = 1. - abs(2. * fbm(vec2(th * 2.1, u * 1.7 - uTime * .22)) - 1.);
+          float hair = vnoise(vec2(th * 9., u * 1.3 - uTime * .4));
+          float silk = mix(1., .34 + 1.0 * pow(strand, 3.5) + .55 * hair * hair, uVeil.y);
+          float side = .5 + .5 * sin(turn * 1.2 + spin * (u * 4.2 + uTime * .5)); // 融合火：兩色的絲繞在一起
+          if (k == 0) {
+            float body = smoothstep(.0, .36, u) * (1. - .5 * smoothstep(.7, 1., u));
+            float heart = exp(-n * n * 5.5) * smoothstep(.14, .4, u) * (1. - smoothstep(.45, .95, u));
+            float t = (.12 + .5 * path * silk) * body + .5 * heart * (.7 + .3 * silk);
+            vec3 fire = tone(clamp(.1 + t, 0., 1.), side) * (.12 + 1.05 * t) * body;
+            // 火根：還沒燒完全的地方是透的，帶一點藍
+            fire += vec3(.10, .2, .85) * exp(-pow((u - .09) / .085, 2.)) * (.1 + .4 * path) * (uDuo > 0. ? .6 : 1.);
+            sum += fire * soft * uVeil.z;
+          } else {
+            float t = path * silk;
+            float rise = smoothstep(.02, .3, u) * (1. - smoothstep(.5, 1., u) * .7);
+            sum += tone(.12 + .62 * t, side) * (t * (3.1 + .4 * f)) * rise * soft * exp(-f * .6) * uVeil.z;
+          }
+        }
+        return sum;
+      }
       void main() {
         vec2 p = (uv - .5) * uSpan;
         if (length(p) > 1.01) { o = vec4(0.); return; }
-        float ground = uHorizon;
-        vec2 s = p - vec2(0., uSunY);
-        float d = length(s);
-        float up = clamp((p.y - ground) / 1.5, 0., 1.);
-        vec3 c = mix(uSecondary * (.16 + .5 * uRise), uDark * (.1 + .16 * uRise), smoothstep(0., .75, up));
-        c = mix(c, vec3(.012, .012, .03), smoothstep(.35, 1.1, up) * (1. - uRise * .45));
-        c += uPrimary * exp(-d * (3.6 - uRise)) * (.35 + .5 * uRise);
-        // 光芒
-        float ang = atan(s.y, s.x);
-        float rays = pow(vnoise(vec2(ang * 5.5, uTime * .09)), 2.) * .75 + pow(vnoise(vec2(ang * 13. + 9., -uTime * .13)), 3.) * .6;
-        c += mix(uPrimary, uLight, .4) * rays * exp(-d * 1.7) * uRise * smoothstep(uSunR, uSunR + .14, d) * .95;
-        // 橫雲：下緣被太陽照亮
-        float cl = fbm(vec2(p.x * 1.5 + uTime * .02, p.y * 9. + 3.));
-        float cloud = smoothstep(.52, .78, cl) * smoothstep(0., .16, p.y - ground) * smoothstep(.85, .3, p.y - ground);
-        c = mix(c, mix(uDark * .4, uPrimary, .55 * uRise + .25) * (.45 + 1.1 * exp(-d * 1.8)), cloud * .55);
-        // 太陽
-        float disc = smoothstep(uSunR + .008, uSunR - .008, d);
-        vec3 face = mix(uLight, uWhite, .55 + .45 * smoothstep(uSunR, 0., d));
-        c = mix(c, face, disc);
-        // 地面與水光
-        float below = ground - p.y;
-        vec3 land = uDark * .08 + uSecondary * .1 * exp(-below * 6.);
-        float lane = exp(-pow(p.x / (.09 + below * .75), 2.));
-        float glint = pow(vnoise(vec2(p.x * 13., below * 46. + uTime * 1.2)), 3.);
-        land += mix(uPrimary, uLight, .4) * lane * glint * (1.3 * uRise + .15);
-        c = mix(c, land, smoothstep(-.003, .003, below));
-        c += uLight * exp(-abs(below) * 60.) * (.18 + .55 * uRise) * exp(-abs(p.x) * 1.3);
+        vec2 at = vec2(axis(uStar.x), uBody.x + uBody.y * uStar.x);
+        float water = uStar.w;
+        bool under = p.y < water;
+        vec2 q = p;
+        float deep = max(water - p.y, 0.);
+        if (under) {
+          // 水面：倒影被細細的波紋一條一條拉開
+          float rip = vnoise(vec2(p.x * 3.4, deep * 46. / (1. + deep * 3.) - uTime * .55)) - .5 + .5 * (vnoise(vec2(p.x * 9. + 4., deep * 90. / (1. + deep * 3.) + uTime * .4)) - .5);
+          q = vec2(p.x + rip * (.02 + .26 * deep), water + deep * 2.4 + rip * .09);
+        }
+        vec2 d = q - at;
+        float r = length(d);
+        // 夜：越靠近火越暖
+        vec3 c = vec3(.010, .009, .017) + tone(.2, .5) * (exp(-r * 2.6) * .15 + exp(-r * 6.) * .16) * uVeil.z;
+        if (!under) c += (vec3(1., .93, .8) * stars(p, 10.) * .5 + vec3(.9, .94, 1.) * stars(p + 5.1, 17.) * .3) * smoothstep(.12, .5, r);
+        // 月暈一樣淡的一圈，內緣偏暖、外緣偏冷
+        vec3 ring = exp(-pow((vec3(r) - vec3(.70, .715, .73)) / .02, vec3(2.)));
+        c += (ring * .035 + tone(.3, .5) * exp(-pow((r - .64) / .12, 2.)) * .03) * uVeil.w;
+        c += flame(q);
+        // 火心的星：一點白，四道又細又長的光，斜的四道短一點
+        vec2 e = abs(mat2(.7071, .7071, -.7071, .7071) * d);
+        vec2 a = abs(d);
+        float size = uStar.y;
+        float spike = exp(-a.x * 170.) * exp(-a.y * 5. / size) + exp(-a.y * 170.) * exp(-a.x * 5.6 / size) + .4 * (exp(-e.x * 210.) * exp(-e.y * 10. / size) + exp(-e.y * 210.) * exp(-e.x * 10. / size));
+        c += mix(vec3(1.), tone(.62, .5), smoothstep(0., .4, r)) * spike * uStar.z * 1.6;
+        c += vec3(1., .985, .94) * (exp(-r * r * 1500. / (size * size)) * 1.1 + exp(-r * 13. / size) * .3) * uStar.z;
+        if (under) {
+          c *= .85 * exp(-deep * 2.2);
+          c += tone(.3, .5) * exp(-deep * 8.) * exp(-p.x * p.x * 5.) * .07;
+        }
+        c += tone(.55, .5) * exp(-abs(p.y - water) * 150.) * exp(-pow(p.x - at.x, 2.) * 9.) * .3 * uVeil.z;
         finish(c, 1., p);
       }`,
     // 星盤：斜斜看過去的一座星系，火沿著旋臂燒
@@ -982,7 +1168,7 @@
 
     /** 趁空檔先編一個還沒用到的場景；全部編好了回傳 false。 */
     function prepare() {
-      const name = ['sea', 'moon', 'galaxy', 'sun', 'aurora'].find((item) => !programs[item] && !failed.has(item));
+      const name = ['sea', 'moon', 'galaxy', 'sun', 'aurora', 'star'].find((item) => !programs[item] && !failed.has(item));
       if (!name || lost) return false;
       scenes(name);
       return true;
@@ -1340,7 +1526,8 @@
         if (scene && scene.show > 0.003 && scenes(scene.name)) {
           u = use(scene.name);
           setColors(u, colors);
-          setValues(u, { ...shared, uShow: scene.show, ...scene.values });
+          if (other && u.uTwo) gl.uniform3fv(u.uTwo, second);
+          setValues(u, { ...shared, uShow: scene.show, uDuo: other ? 1 : 0, ...scene.values });
           blit(film);
         }
         if (bedded) {
