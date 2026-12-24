@@ -2,7 +2,7 @@
 
 // 主畫面圖示：用純 Node.js（內建 zlib）做出 PNG，不需要任何第三方套件。
 //
-// flame-pictures.bin 是二十八種火在火環裡的照片（tools/make-icons.mjs 用網站自己的火焰引擎拍的）。
+// flame-pictures.bin 是二十一種火在火環裡的照片（tools/make-icons.mjs 用網站自己的火焰引擎拍的）。
 // 圖示就是「目前那把火」的照片：變體用和畫面一樣的濾鏡換顏色，融合火是兩把火各佔半個環。
 // 用於 PWA 安裝圖示（iPhone apple-touch-icon、Android manifest icons）與「換圖示」。
 

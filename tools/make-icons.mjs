@@ -1,9 +1,9 @@
-// 主畫面圖示用的火：用網站自己的火環與火焰引擎，把二十八種火各拍一張，壓成 flame-pictures.bin。
+// 主畫面圖示用的火：用網站自己的火環與火焰引擎，把二十一種火各拍一張，壓成 flame-pictures.bin。
 // 伺服器（flame-icon.js）再依目前的火（種類、變體顏色、融合）做出 PNG 圖示。
 //
 // 用法：先 node server.js，再
 //   PLAYWRIGHT=/路徑/playwright/index.mjs CHROME=/usr/bin/google-chrome node tools/make-icons.mjs http://localhost:3000 [預覽圖.png]
-//   加上 --only=wisp,iron 只重拍這幾種，其他沿用原本的照片。
+//   加上 --only=tide,dawn 只重拍這幾種，其他沿用原本的照片。
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -20,8 +20,7 @@ const RING = 0.78; // 火環直徑佔照片多少：四周留給 Android 的安�
 const AT = {
   ember: 3.6, azure: 2.8, dream: 3.6, forest: 2.8, spark: 3.2, rainbow: 5.2, frost: 5.2,
   thunder: 2.8, tide: 2.6, moon: 4, phoenix: 2, heart: 3.6, echo: 4, 'blue-party': 2.4,
-  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2,
-  wildfire: 2.9, wisp: 2.2, whirl: 1.4, iron: 0.95, sparkler: 6.4, lotus: 5.4, lantern: 5
+  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2
 };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'] });

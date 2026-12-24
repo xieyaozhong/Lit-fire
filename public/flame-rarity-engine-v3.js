@@ -47,13 +47,6 @@
     sakura: ['櫻吹雪火', 'epic', ['#fffafc', '#ffd3e6', '#ff8fbf', '#5d7f4e'], '❀', '它在短暫的盛開裡把花瓣送向風中，讓美好在離開時也成為祝福。象徵珍惜當下、溫柔的告別，以及每一次相遇的可貴。'],
     galaxy: ['星河火', 'epic', ['#f8f6ff', '#c3b6ff', '#6f6cff', '#1b1446'], '✶', '它從緩慢的第一顆星開始，越轉越快，最後匯成整條旋轉的銀河。象徵累積、加速成長，以及微小的光終會連成一片。'],
     aurora: ['極光火', 'special', ['#f2fff9', '#86ffcf', '#43c8ff', '#6a3dff'], '∿', '四組三拍的節奏在夜空展開成流動的光帶，只在最專注的時刻出現。象徵奇蹟、靈感的降臨，以及在寒冷中依然閃耀的希望。'],
-    wildfire: ['燎原火', 'rare', ['#fff4c4', '#ffc845', '#ef5a1c', '#4a2712'], '⌇', '它從一點火星開始，借著一陣風，就能走過整片草原；燒過的地方，春天又會長出新的草。象徵把心意傳開的力量、一個人也能帶動一群人，以及野火燒不盡的生命力。'],
-    wisp: ['幽燐火', 'rare', ['#f4fff6', '#bff5cf', '#4e9f94', '#1a2340'], '◌', '它沒有柴、也沒有根，在夜裡的草叢間忽明忽滅；你靠近一步，它就退後一步。象徵好奇心、陪人走夜路的微光，以及不必抓在手裡的美好。'],
-    whirl: ['龍捲火', 'rare', ['#fff0d0', '#ff9a4a', '#e0341a', '#3c0c10'], '↻', '四面的風往中間收攏，散落的小火被捲成同一根柱子，一圈一圈往上爬。象徵凝聚、專注，以及把混亂擰成一股力量的決心。'],
-    iron: ['鐵花火', 'epic', ['#ffffff', '#ffd591', '#ff7d1e', '#4e2410'], '✺', '燒熔的鐵水潑向夜空，炸成一整樹的金花，落到地上還要再彈一下。象徵千錘百鍊之後的綻放、豪氣，以及敢把最燙的心意交給眾人看。'],
-    sparkler: ['線香花火', 'epic', ['#fffaf0', '#ffd29c', '#ff7748', '#2c1c4a'], '✳', '一根細細的紙撚，含苞、盛開、松葉、垂柳、散菊，在幾次呼吸之間走完一生。象徵夏夜、相聚的時光，以及因為短暫而更想一起看完的美。'],
-    lotus: ['紅蓮火', 'epic', ['#fff3e2', '#ff945f', '#e6221c', '#4e0a12'], '✿', '它從燒黑的炭裡開出來，一瓣一瓣把火打開；越是滾燙的地方，開得越乾淨。象徵淬鍊之後的清明、慈悲，以及在艱難裡仍然完整綻放的自己。'],
-    lantern: ['天燈火', 'special', ['#fff5de', '#ffbe6a', '#ee6a2c', '#241a3e'], '△', '一團小小的火，把一張薄紙烘得鼓起來，帶著心願離開地面；抬頭一看，遠處還有別人的燈。象徵祈願、放手，以及一群人把光一起送上天。'],
     // 燧火：不能靠節奏點出，只有兩支沒有火的手機連碰兩下才會擦出來
     flint: ['燧火', 'special', ['#fffbe8', '#ffd27a', '#ff7a3d', '#46546e'], '⟡', '它不是從節奏裡點出來的，而是兩個還沒有火的人，像敲擊燧石一樣連碰兩下，一起擦出的第一道火。象徵相遇、從零開始，以及兩個人一起創造的可能。']
   };
@@ -67,10 +60,10 @@
   // 「短」最長 0.32 秒（原本 0.28 秒），手機上點得比較慢也能觸發。
   const SHORT_MAX = 320;
   // 幸運火：節奏原本只會點出常見火時，有機會升級成稀有／罕見火（特殊火仍然只能靠節奏）。
-  const LUCKY_RARE_CHANCE = 0.12;
-  const LUCKY_EPIC_CHANCE = 0.04;
-  const LUCKY_RARE_POOL = ['rainbow', 'frost', 'thunder', 'tide', 'moon', 'phoenix', 'wildfire', 'wisp', 'whirl'];
-  const LUCKY_EPIC_POOL = ['heart', 'echo', 'blue-party', 'dawn', 'sakura', 'galaxy', 'iron', 'sparkler', 'lotus'];
+  const LUCKY_RARE_CHANCE = 0.10;
+  const LUCKY_EPIC_CHANCE = 0.03;
+  const LUCKY_RARE_POOL = ['rainbow', 'frost', 'thunder', 'tide', 'moon', 'phoenix'];
+  const LUCKY_EPIC_POOL = ['heart', 'echo', 'blue-party', 'dawn', 'sakura', 'galaxy'];
   const RESET_GAP_MS = 1650;
   const DARK_WAIT_MS = 7000;
 
@@ -290,40 +283,6 @@
       && mean(pauses) >= mean(shortBeats) * 1.8;
   }
 
-  /** 幾下一組、組和組之間停一下：pauses 是停頓在第幾個間隔，其他都要是短的。 */
-  function matchGroups(v, count, pauses, ratio = 1.6) {
-    if (v.length !== count - 1) return false;
-    const rests = pauses.map((index) => v[index]);
-    const beats = v.filter((_, index) => !pauses.includes(index));
-    return isPause(rests, 280, PAUSE_MAX, 2)
-      && isShort(beats, 45, SHORT_MAX, 2.4)
-      && mean(rests) >= mean(beats) * ratio
-      && Math.min(...rests) >= Math.max(...beats) * 1.15;
-  }
-
-  // 幽燐火：4 下，兩下—停—兩下（像有人在敲門）。
-  const matchWisp = (v) => matchGroups(v, 4, [1]);
-  // 燎原火：5 下，一下—停—連四下（一點火星，然後整片燒起來）。
-  const matchWildfire = (v) => matchGroups(v, 5, [0]);
-  // 龍捲火：6 下，三下—停—三下（像轉圈的三拍子）。
-  const matchWhirl = (v) => matchGroups(v, 6, [2]);
-  // 鐵花火：7 下，一下，再兩下、兩下、兩下（打鐵的大鎚小鎚）。
-  const matchIron = (v) => matchGroups(v, 7, [0, 2, 4], 1.5);
-  // 紅蓮火：8 下，四下—停—四下（八片花瓣）。
-  const matchLotus = (v) => matchGroups(v, 8, [3]);
-  // 天燈火：12 下，四下一組 × 3 組（天燈的四面紙）。
-  const matchLantern = (v) => matchGroups(v, 12, [3, 7]);
-
-  // 線香花火：8 下，一下比一下慢（星河火的反向，像火花慢慢收尾）。
-  function matchSparkler(v) {
-    if (v.length !== 7) return false;
-    const slowing = v.every((value, index) => index === 0 || value >= v[index - 1] * 0.88);
-    return slowing
-      && v[0] >= 40 && v[0] <= 260
-      && v[6] >= 400 && v[6] <= PAUSE_MAX
-      && v[6] >= v[0] * 2.4;
-  }
-
   function classifyCommon(values) {
     const sample = values.length > 2 ? values.slice(-2) : values;
     if (!sample.length) return 'spark';
@@ -343,21 +302,14 @@
     if (count === 4 && matchRainbow(values)) return 'rainbow';
     if (count === 4 && matchFrost(values)) return 'frost';
     if (count === 4 && matchMoon(values)) return 'moon';
-    if (count === 4 && matchWisp(values)) return 'wisp';
     if (count === 5 && matchThunder(values)) return 'thunder';
     if (count === 5 && matchPhoenix(values)) return 'phoenix';
-    if (count === 5 && matchWildfire(values)) return 'wildfire';
     if (count === 6 && matchTide(values)) return 'tide';
-    if (count === 6 && matchWhirl(values)) return 'whirl';
     if (count === 7 && matchHeart(values)) return 'heart';
     if (count === 7 && matchSakura(values)) return 'sakura';
-    if (count === 7 && matchIron(values)) return 'iron';
     if (count === 8 && matchEcho(values)) return 'echo';
     if (count === 8 && matchGalaxy(values)) return 'galaxy';
-    if (count === 8 && matchLotus(values)) return 'lotus';
-    if (count === 8 && matchSparkler(values)) return 'sparkler';
     if (count === 12 && matchAurora(values)) return 'aurora';
-    if (count === 12 && matchLantern(values)) return 'lantern';
     if (count === 9 && matchBlue(values)) return 'blue-party';
     if (count === 10 && matchDawn(values)) return 'dawn';
     if (count === 12 && matchPure(values)) return 'pure-spark';
@@ -465,7 +417,7 @@
     window.setTimeout(() => toast.classList.remove('show'), 3200);
   }
 
-  /** 常見火有機會升級：12% 變成隨機稀有火、4% 變成隨機罕見火。 */
+  /** 常見火有機會升級：10% 變成隨機稀有火、3% 變成隨機罕見火。 */
   function luckyUpgrade(type) {
     if (FLAMES[type]?.[1] !== 'common') return { type, lucky: false };
     const roll = Math.random();

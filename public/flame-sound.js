@@ -130,9 +130,9 @@
   // ---------- 火的稀有度 ----------
   const RANK = {
     ember: 1, azure: 1, dream: 1, forest: 1, spark: 1,
-    rainbow: 2, frost: 2, thunder: 2, tide: 2, moon: 2, phoenix: 2, wildfire: 2, wisp: 2, whirl: 2,
-    heart: 3, echo: 3, 'blue-party': 3, dawn: 3, sakura: 3, galaxy: 3, iron: 3, sparkler: 3, lotus: 3,
-    dark: 4, 'pure-spark': 4, aurora: 4, lantern: 4, flint: 4
+    rainbow: 2, frost: 2, thunder: 2, tide: 2, moon: 2, phoenix: 2,
+    heart: 3, echo: 3, 'blue-party': 3, dawn: 3, sakura: 3, galaxy: 3,
+    dark: 4, 'pure-spark': 4, aurora: 4, flint: 4
   };
   const CHIMES = {
     2: [784, 988, 1175],
@@ -241,14 +241,7 @@
     sakura: { wind: 0.035, roar: [420, 0.025], pops: 3 },
     galaxy: { air: 0.012, twinkle: [0.9, 659, 2637], drone: 0.02 },
     aurora: { air: 0.02, twinkle: [0.45, 587, 1760], wind: 0.02 },
-    flint: { roar: [520, 0.045], pops: 6 },
-    wildfire: { wind: 0.05, roar: [460, 0.05], pops: 14 },
-    wisp: { air: 0.014, twinkle: [0.35, 392, 1047], drone: 0.022 },
-    whirl: { wind: 0.085, roar: [340, 0.055], pops: 5 },
-    iron: { roar: [420, 0.035], pops: 6 },
-    sparkler: { air: 0.008, pops: 2 },
-    lotus: { roar: [400, 0.03], air: 0.006, twinkle: [0.4, 523, 1568] },
-    lantern: { wind: 0.022, roar: [500, 0.03], twinkle: [0.25, 659, 1318] }
+    flint: { roar: [520, 0.045], pops: 6 }
   };
   const PENTATONIC = [0, 2, 4, 7, 9];
   const AMBIENT_LEVEL = 1.5; // 手機喇叭小，環境聲整體再大一點
@@ -461,17 +454,6 @@
       // 歸藍趴火的節拍：輕輕的大鼓，每兩拍加一下沙沙的鈸
       tone({ freq: 120, freqEnd: 45, dur: 0.16, gain: 0.18, attack: 0.003, bus });
       if ((detail.index || 0) % 2) noise({ dur: 0.04, gain: 0.05, attack: 0.001, type: 'highpass', freq: 7500, q: 0.5, bus, release: 0.06 });
-    } else if (name === 'iron') {
-      // 打鐵花：「噹」的一聲，鐵水炸開，一大片沙沙的鐵珠灑下來
-      const size = detail.size || 1;
-      flintTink(0, 0.12 * size, bus);
-      tone({ freq: 392, dur: 0.9, gain: 0.05 * size, attack: 0.002, bus });
-      noise({ dur: 0.5, gain: 0.24 * size, attack: 0.004, type: 'lowpass', freq: 1400, freqEnd: 260, q: 0.6, bus });
-      noise({ at: 0.12, dur: 1.5, gain: 0.05 * size, attack: 0.2, type: 'highpass', freq: 4200, q: 0.4, bus, release: 1.5 });
-      crackleBurst(0.55, Math.round(16 * size), 0.1, 1.2, bus);
-    } else if (name === 'crackle') {
-      // 線香花火：細細的「啪、啪」
-      crackleBurst(0, Math.round(rand(1, 3) * (detail.power || 1)), 0.13, 0.07, bus);
     } else if (name === 'surf') {
       // 火浪捲下來、摔碎：一陣由低往高散開的沙沙聲
       const size = detail.size || 1;

@@ -1,8 +1,8 @@
-// 火譜的圖：用網站自己的火焰引擎，把二十八種火各拍一張，拼成 public/codex-fires.webp（7 欄 × 4 列）。
+// 火譜的圖：用網站自己的火焰引擎，把二十一種火各拍一張，拼成 public/codex-fires.webp（7 欄 × 3 列）。
 //
 // 用法：先 node server.js，再
 //   PLAYWRIGHT=/路徑/playwright/index.mjs CHROME=/usr/bin/google-chrome node tools/make-codex.mjs http://localhost:3000
-//   加上 --only=wisp,iron 只重拍這幾種，其他沿用原本的圖。
+//   加上 --only=tide,dawn 只重拍這幾種，其他沿用原本的圖。
 //   加上 --times 會輸出每種火在不同時間的樣子（codex-times.jpg），用來挑下面 AT 的秒數。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,8 +18,7 @@ const CELL = compare ? 130 : 240;
 const AT = {
   ember: 3.6, azure: 2.8, dream: 3.6, forest: 2.8, spark: 3.2, rainbow: 2, frost: 5.2,
   thunder: 2.8, tide: 2.6, moon: 4, phoenix: 2, heart: 3.6, echo: 4, 'blue-party': 2.4,
-  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2,
-  wildfire: 2.9, wisp: 2.2, whirl: 1.4, iron: 0.95, sparkler: 6.4, lotus: 5.4, lantern: 5
+  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2
 };
 const TIMES = [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.2];
 

@@ -27,9 +27,11 @@ const RARITY_RANK = {
   heart: 3, echo: 3, 'blue-party': 3, dawn: 3,
   dark: 4, 'pure-spark': 4,
   moon: 2, phoenix: 2, sakura: 3, galaxy: 3, aurora: 4,
-  wildfire: 2, wisp: 2, whirl: 2, iron: 3, sparkler: 3, lotus: 3, lantern: 4,
   flint: 4
 };
+// 拿掉的火：還拿在誰手上（存在手機裡）的，都換成星火
+const RETIRED = new Set(['wildfire', 'wisp', 'whirl', 'iron', 'sparkler', 'lotus', 'lantern']);
+const SPARK = { type: 'spark', name: '星火', colors: ['#ffffff', '#ffe47d', '#ff9d42', '#e64535'] };
 // 燧火：兩支都還沒有火的手機，在幾秒內連續碰兩下（像敲燧石一樣）一起擦出的火。
 const KINDLE_WINDOW_MS = 6000;
 const KINDLE_MIN_GAP_MS = 450; // 太快的第二下是同一次碰撞的餘震
@@ -153,12 +155,14 @@ function validFusion(fusion, allowMaterials) {
 
 function validFlame(flame, allowMaterials = true) {
   if (!flame || typeof flame !== 'object') return null;
+  const mixed = Array.isArray(flame.fusion?.materials) ? flame.fusion.materials : [];
+  if (RETIRED.has(flame.type) && !mixed.length) flame = { ...flame, ...SPARK, colors: SPARK.colors.slice() };
   const colors = Array.isArray(flame.colors)
     ? flame.colors.filter((item) => /^#[0-9a-f]{6}$/i.test(String(item))).slice(0, 4)
     : [];
   if (colors.length < 2) return null;
 
-  return {
+  const clean = {
     id: String(flame.id || makeId()).slice(0, 80),
     type: String(flame.type || 'ember').slice(0, 30),
     name: String(flame.name || '無名之火').slice(0, 30),
@@ -173,6 +177,14 @@ function validFlame(flame, allowMaterials = true) {
     ...validJourney(flame),
     ...(Array.isArray(flame.fusion?.parts) ? { fusion: validFusion(flame.fusion, allowMaterials) } : {})
   };
+  if (RETIRED.has(flame.type) || mixed.some((item) => RETIRED.has(item?.type))) {
+    // 融合火裡有拿掉的火：用換過的素材重新混一次
+    if (!clean.fusion?.materials) return { ...clean, ...SPARK, colors: SPARK.colors.slice() };
+    const again = fuseFlame(...clean.fusion.materials);
+    Object.assign(clean, { type: again.type, name: again.name, colors: again.colors });
+    clean.fusion.parts = again.fusion.parts;
+  }
+  return clean;
 }
 
 function getRoom(code) {
@@ -998,7 +1010,7 @@ function serveManifest(req, res, url) {
   // 沒有指定顏色時，使用「換圖示」存下的選擇（cookie），否則用預設火焰。
   const key = lookKey(parseLook(url.searchParams.get('c') || readCookie(req, 'fp_icon')));
   const icon = (size, purpose) => ({
-    src: `/flame-icon.png?c=${key}&s=${size}${purpose === 'maskable' ? '&m=1' : ''}&v=4`,
+    src: `/flame-icon.png?c=${key}&s=${size}${purpose === 'maskable' ? '&m=1' : ''}&v=5`,
     sizes: `${size}x${size}`,
     type: 'image/png',
     purpose
