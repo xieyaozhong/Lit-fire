@@ -928,7 +928,7 @@
         continue;
       }
       if (e.name === 'ignite') {
-        boost = Math.max(boost, 1 + 1.5 * Math.exp(-e.age * 3.2) * (e.strength || 1));
+        boost = Math.max(boost, 1 + 1.1 * Math.exp(-e.age * 3.6) * (e.strength || 1));
         if (!e.done) {
           e.done = true;
           puff(0, 0.12, 0.4, 2, 0.22, 0, 2.2);
@@ -937,7 +937,7 @@
         }
       } else if (e.name === 'arrive') {
         // 火從上方落進來：一道火流往下鑽進炭裡
-        boost = e.age < 0.55 ? 0.02 : Math.max(boost, 1 + 1.1 * Math.exp(-(e.age - 0.55) * 3));
+        boost = e.age < 0.55 ? 0.02 : Math.max(boost, 1 + 0.8 * Math.exp(-(e.age - 0.55) * 3.4));
         const y = 1.85 - Math.min(1, e.age / 0.5) ** 1.4 * 1.8;
         if (e.age < 0.55) {
           for (let k = 0; k < 6; k += 1) put(Math.sin(e.age * 16 + k * 0.4) * 0.13 * (y / 1.8), y + k * 0.09, 0.11 - k * 0.011, 1.5 - k * 0.2, 0, -3.2);
@@ -969,7 +969,7 @@
             }
           }
         } else {
-          boost = Math.max(boost, 1 + 1.6 * Math.exp(-(e.age - 0.8) * 3));
+          boost = Math.max(boost, 1 + 1.1 * Math.exp(-(e.age - 0.8) * 3.4));
           if (!e.done) {
             e.done = true;
             puff(0, 0.35, 0.46, 2, 0.2, 0, 1.2);

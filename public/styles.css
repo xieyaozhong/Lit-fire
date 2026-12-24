@@ -693,13 +693,12 @@ body.waking .app-shell > :not(.hearth), body.waking .immersive-toggle, body.waki
   -webkit-tap-highlight-color: transparent;
 }
 .wake-gate strong { font: 600 clamp(1.7rem, 8.6vw, 2.3rem)/1.45 var(--serif); letter-spacing: .1em; text-indent: .1em; --spread: .1em; --puff: 1.07; animation: name-cool 1.7s .15s both cubic-bezier(.2, .55, .3, 1); }
-.wake-gate span { color: #cfc3b6; font-size: .98rem; line-height: 1.7; animation: surface 1s .7s both ease-out; }
+.wake-gate span { color: #cfc3b6; font-size: .98rem; line-height: 1.7; text-wrap: balance; animation: surface 1s .7s both ease-out; }
 .wake-gate span:empty { display: none; }
-.wake-gate:focus-visible { outline: none; }
-.wake-gate:focus-visible em { text-decoration: underline; text-underline-offset: .4em; text-decoration-thickness: 1px; }
-.wake-gate em { margin-top: 26px; color: rgb(var(--fire-light-rgb)); font: 600 1.12rem/1.7 var(--serif); letter-spacing: .14em; text-indent: .14em; animation: surface 1s 1s both ease-out, wake-breath 2.8s 2s infinite ease-in-out; }
+.wake-gate:focus-visible { outline: none; } /* 整個畫面就是按鈕，不必再框一次 */
+.wake-gate em { margin-top: clamp(12px, 3vh, 26px); color: rgb(var(--fire-light-rgb)); font: 600 1.12rem/1.7 var(--serif); letter-spacing: .14em; text-indent: .14em; animation: surface 1s 1s both ease-out, wake-breath 2.8s 2s infinite ease-in-out; }
 .wake-gate small { max-width: 19em; color: var(--ash); font-size: .84rem; line-height: 1.75; text-wrap: balance; animation: surface 1s 1.3s both ease-out; }
-@keyframes wake-breath { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+@keyframes wake-breath { 0%, 100% { opacity: 1; } 50% { opacity: .64; } }
 /* 剛熄滅：先讓煙走完 */
 body.cooling .flame-card > *, body.cooling .ignition-text { opacity: 0; transition: opacity .3s ease; }
 

@@ -992,6 +992,7 @@ function handleDeviceMotion(event) {
 // iPhone 規定手指碰過畫面，網頁才能問「動作與方向」。與其叫人去找按鈕，就把這一下做成叫醒炭火：
 // 點一下，火從炭裡醒來，碰撞感測（和聲音）也同時打開。Android 不必問，連上就自己醒、自己打開。
 const wakeGate = $('#wakeGate');
+let wakeTimer = 0;
 
 /** 不打擾地問：這次開著的期間答過的話，iPhone 會直接回答；還沒答過就會拒絕，要等手指碰到畫面。 */
 async function motionPermission() {
@@ -1024,11 +1025,14 @@ function openWakeGate() {
   document.body.classList.add('waking');
   wakeGate.hidden = false;
   place();
-  window.addEventListener('resize', place, { passive: true });
+  // 矮螢幕連上之後火環會變大、往下移，字要跟著走
+  clearInterval(wakeTimer);
+  wakeTimer = setInterval(place, 200);
   wakeGate.focus({ preventScroll: true });
 }
 
 function closeWakeGate() {
+  clearInterval(wakeTimer);
   document.body.classList.remove('waking');
   wakeGate.hidden = true;
   wakeFlame();
