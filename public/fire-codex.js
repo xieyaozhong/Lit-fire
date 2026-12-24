@@ -14,8 +14,9 @@
   const KEY = 'firePassCodex';
   const ORDER = [
     'ember', 'azure', 'dream', 'forest', 'spark', 'rainbow', 'frost',
-    'thunder', 'tide', 'moon', 'phoenix', 'heart', 'echo', 'blue-party',
-    'dawn', 'sakura', 'galaxy', 'dark', 'pure-spark', 'aurora', 'flint'
+    'thunder', 'tide', 'moon', 'phoenix', 'wildfire', 'wisp', 'whirl',
+    'heart', 'echo', 'blue-party', 'dawn', 'sakura', 'galaxy', 'iron',
+    'sparkler', 'lotus', 'dark', 'pure-spark', 'aurora', 'lantern', 'flint'
   ];
   const GROUPS = [['common', '常見'], ['rare', '稀有'], ['epic', '罕見'], ['special', '特殊']];
   const HOW = {
@@ -35,9 +36,16 @@
     echo: '八下：兩下一組，敲四組',
     galaxy: '八下，從很慢一路敲到很快',
     aurora: '十二下：三下一組，敲四組',
-    'blue-party': '九下，像連珠炮一樣快',
+    'blue-party': '敲滿九下，快慢都可以',
     dawn: '十下：先一下，再兩下、三下、四下',
-    'pure-spark': '十二下：兩下、三下、四下、三下',
+    'pure-spark': '十一下，愛的鼓勵：兩下、三下、四下、兩下',
+    wisp: '四下：兩下，停，再兩下，像有人在敲門',
+    wildfire: '五下：一下，停，再連四下',
+    whirl: '六下：三下，停，再三下',
+    iron: '七下：先一下，再兩下、兩下、兩下',
+    lotus: '八下：四下，停，再四下',
+    sparkler: '八下，從很快一路敲到很慢',
+    lantern: '十二下：四下一組，敲三組',
     dark: '敲兩下，然後什麼都別做，一直等',
     flint: '兩個都沒有火的人，用手機連碰兩下'
   };

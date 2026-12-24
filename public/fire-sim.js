@@ -735,6 +735,205 @@
         }
         finish(c, 1., (uv - .5) * uSpan);
       }`,
+    // 草地：一根一根的草被風壓彎。火線經過的地方燒成一截亮著的草梗，暗成灰，再長回來（燎原火）；
+    // 沒有火線的時候就是一片被火映著的蘆葦（幽燐火、線香花火）
+    field: `${SCENE}
+      uniform vec4 uFire; // 從哪裡燒起、點著幾秒、往右的初速、加速度
+      uniform vec4 uGrass; // 草有多高、風、往左的速度、多久燒一輪（0 是不燒）
+      uniform vec4 uLamp[4]; // 光：x、y、多亮、照多遠
+      uniform float uMoonlight;
+      /** 這個位置燒過多久（秒）；還沒燒到就是上一輪留下來的。 */
+      float burnt(float x) {
+        if (uGrass.w <= 0.) return 99.;
+        float d = x - uFire.x;
+        float t = d > 0. ? (sqrt(uFire.z * uFire.z + 2. * uFire.w * d) - uFire.z) / uFire.w : -d / uGrass.z;
+        float b = uFire.y - t;
+        return b > 0. ? b : b + uGrass.w;
+      }
+      vec3 light(vec2 p, float near) {
+        vec3 sum = vec3(0.);
+        for (int i = 0; i < 4; i++) if (uLamp[i].z > 0.) {
+          float r = length((p - uLamp[i].xy) * vec2(1., near)) / uLamp[i].w;
+          sum += mix(uSecondary, uPrimary, exp(-r * 2.)) * uLamp[i].z * exp(-r * 1.7);
+        }
+        return sum;
+      }
+      void main() {
+        vec2 p = (uv - .5) * uSpan;
+        if (length(p) > 1.01) { o = vec4(0.); return; }
+        vec3 c = mix(uDark * .16, vec3(.006, .006, .013), smoothstep(-.6, .7, p.y));
+        c += vec3(.85, .88, 1.) * stars(p, 12.) * .3 * smoothstep(-.1, .5, p.y);
+        c += light(vec2(p.x * .8, p.y), .7) * .2; // 火把低空映亮，草的影子才看得出來
+        // 地平線上的遠草
+        float far = -.40 + .03 * fbm(vec2(p.x * 7., 2.)) + .02 * vnoise(vec2(p.x * 40., 5.));
+        c = mix(c, uDark * .1 + light(vec2(p.x, -.4), 1.) * .1, smoothstep(.004, -.004, p.y - far));
+        for (int L = 0; L < 4; L++) {
+          float f = float(L), base = -.47 - .115 * f, scale = .62 + .24 * f, cell = .034 * scale;
+          float soil = base + .02 * vnoise(vec2(p.x * 9., f * 3.));
+          float bs = burnt(p.x);
+          // 土：燒過的地方留著一點一點的餘燼
+          vec3 ground = uDark * .07 + light(vec2(p.x, base), 1.) * .07;
+          float speck = vnoise(vec2(p.x * 46., p.y * 60. + f * 7.));
+          ground += mix(uSecondary, uPrimary, .3) * smoothstep(.62, .85, speck) * exp(-bs * .9) * 1.3 * step(bs, 90.);
+          c = mix(c, ground, smoothstep(.004, -.004, p.y - soil));
+          float gx = p.x / cell;
+          for (int j = -3; j <= 3; j++) {
+            float id = floor(gx) + float(j);
+            float h1 = hash(vec2(id, f * 7. + 1.3)), h2 = hash(vec2(id + 9., f * 5. + 2.7)), h3 = hash(vec2(id * 1.7, f + 4.1));
+            float bx = (id + .5 + (h1 - .5) * 1.1) * cell;
+            float b = burnt(bx);
+            float grow = smoothstep(uGrass.w * .52, uGrass.w * .86, b + h3 * .35);
+            float stub = .12 + .14 * h3;
+            float left = b > 90. ? 1. : mix(mix(1., stub, smoothstep(0., .3, b)), 1., grow);
+            float tall = uGrass.x * scale * (.5 + .8 * h2) * left;
+            float u = (p.y - base + .02) / tall;
+            if (u < 0. || u > 1.) continue;
+            float bend = uGrass.y * (.45 + .8 * vnoise(vec2(bx * 1.7 - uTime * 1.5 * sign(uGrass.y + .001), f))) + (h1 - .5) * .7;
+            float xb = bx + bend * tall * u * u * .62;
+            float w = cell * .2 * (1. - u * .95) + .0012;
+            float m = smoothstep(w + .0035, w - .0015, abs(p.x - xb));
+            if (m <= 0.) continue;
+            vec3 blade = uDark * .12 + light(vec2(xb, p.y), 1.) * (.2 + 1.05 * u * u) * (.5 + .7 * h2);
+            blade += mix(vec3(.34, .42, .5), uSecondary, .25) * uMoonlight * (.03 + .12 * u) * (.4 + h3);
+            if (b < 90.) {
+              float glow = exp(-b * 1.5) * (1. - grow);
+              blade = mix(blade, ramp(clamp(.95 - b * .5, .1, 1.)) * (.25 + 1.5 * glow), clamp(glow * 1.6, 0., 1.) * smoothstep(.0, .06, b));
+            }
+            c = mix(c, blade, m);
+          }
+        }
+        finish(c, 1., p);
+      }`,
+    // 紅蓮：一瓣一瓣的火。花瓣怎麼張開由 fluid-fire.js 算好（由後往前排），這裡只負責讓每一瓣像薄薄的火
+    lotus: `${SCENE}
+      ${COLORS2}
+      uniform vec4 uPetal[26], uShape[26]; // 根的位置、角度、長；寬、彎、前後、編號
+      uniform vec4 uHeart; // 花心：x、y、多亮、有幾瓣
+      uniform float uDuo;
+      vec3 rose(float t, float side) {
+        vec3 low = mix(uSecondary, uTwo[3], side), main = mix(uPrimary, uTwo[2], side), light = mix(uLight, uTwo[1], side);
+        low /= max(max(low.r, low.g), max(low.b, .01));
+        vec3 deep = low * low;
+        vec3 c = mix(deep * low * .3, deep * .85, smoothstep(0., .26, t));
+        c = mix(c, low, smoothstep(.2, .5, t));
+        c = mix(c, main * vec3(1., 1.02, .72), smoothstep(.44, .72, t)); // 熱的地方偏金，才像火、不像染了色的花
+        return mix(c, light, smoothstep(.74, 1.05, t));
+      }
+      void main() {
+        vec2 p = (uv - .5) * uSpan;
+        if (length(p) > 1.01) { o = vec4(0.); return; }
+        float r = length(p - uHeart.xy);
+        vec3 c = uDark * .05 + rose(.12, 0.) * (exp(-r * 2.2) * .16 + exp(-r * 5.) * .2) * uHeart.z;
+        float count = uHeart.w;
+        for (int i = 0; i < 26; i++) {
+          if (float(i) >= count) break;
+          vec4 a = uPetal[i], b = uShape[i];
+          vec2 d = p - a.xy, axis = vec2(sin(a.z), cos(a.z));
+          float t = dot(d, axis) / a.w;
+          if (t < 0. || t > 1.) continue;
+          float v = d.x * axis.y - d.y * axis.x;
+          v -= b.y * a.w * t * t * (1.6 - 1.2 * t);
+          float w = b.x * 2.05 * pow(t + .02, .62) * pow(1. - t, .62);
+          float n = v / max(w, .002);
+          if (abs(n) > 1.) continue;
+          // 火絲從花托流向花瓣的尖端
+          float side = uDuo * step(.5, fract(b.w * .5));
+          float flow = uTime * .42;
+          float strand = 1. - abs(2. * fbm(vec2(n * 1.7 + b.w * 5.3, t * 2.1 - flow)) - 1.);
+          float hair = vnoise(vec2(n * 7. + b.w * 3.1, t * 1.7 - flow * 1.5));
+          float rim = pow(abs(n), 5.);
+          float near = .5 + .5 * b.z; // 1 最前面
+          float heat = mix(1.02, .34, smoothstep(0., .7, t)) * (.34 + .95 * pow(strand, 2.4) + .42 * hair * hair) + .36 * rim * smoothstep(.05, .5, t) + .5 * smoothstep(.7, 1., t) * (.6 + .6 * strand);
+          heat *= (.62 + .38 * near) * uHeart.z;
+          // 花瓣是凹的：中間沉下去一點，前面那一瓣投下影子
+          vec3 fire = rose(clamp(heat, 0., 1.1), side) * (.2 + 1.05 * heat) * (.78 + .22 * abs(n));
+          float cover = smoothstep(1., .9, abs(n)) * smoothstep(0., .05, t) * smoothstep(1., .985, t);
+          c = mix(c * (1. - .35 * smoothstep(1.25, .8, abs(n)) * cover), fire, cover * .93);
+        }
+        c += rose(.95, .5) * exp(-r * 9.) * .55 * uHeart.z;
+        finish(c, 1., p);
+      }`,
+    // 夜空與天燈：一盞裡面點著火的紙燈，遠遠近近還有別人放的
+    sky: `${SCENE}
+      ${COLORS2}
+      uniform vec4 uLantern; // 中心 x、y、大小、歪多少
+      uniform vec4 uPaper; // 火現在多亮、鼓起來多少、火在燈裡的高度、遠處有多少盞
+      uniform float uDuo;
+      vec3 warm(float t, float side) {
+        vec3 low = mix(uSecondary, uTwo[3], side * uDuo), main = mix(uPrimary, uTwo[2], side * uDuo);
+        vec3 deep = low * low * vec3(.95, .75, .7);
+        vec3 c = mix(deep * .4, deep, smoothstep(0., .22, t));
+        c = mix(c, low, smoothstep(.18, .48, t));
+        c = mix(c, main, smoothstep(.42, .75, t));
+        return mix(c, mix(uLight, uWhite, .4), smoothstep(.72, 1.05, t));
+      }
+      float width(float v) { return (.60 + .40 * smoothstep(0., .62, v)) * pow(max(1. - pow(max(v - .58, 0.) / .42, 2.6), 0.), .5); }
+      /** 一盞燈：q 是燈自己的座標（高 0～1、寬 -1～1 左右）。 */
+      vec4 lantern(vec2 q, float glow, float detail, float side) {
+        float w = width(q.y) * .47;
+        float edge = (abs(q.x) - w);
+        float cover = smoothstep(.02, -.02, edge / detail) * smoothstep(-.012, .012, q.y) * smoothstep(1.012, .985, q.y);
+        if (cover <= 0.) return vec4(0.);
+        float n = clamp(q.x / max(w, .01), -1., 1.);
+        float z = sqrt(max(0., 1. - n * n));
+        vec2 d = vec2(q.x * 1.25, q.y - uPaper.z);
+        float lit = exp(-dot(d, d) * 5.5) * 1.05 + exp(-length(d) * 2.1) * .42;
+        lit *= glow * (.62 + .38 * z);
+        // 四片紙黏起來的接縫，和紙的摺痕
+        float turn = asin(n) * .6366;
+        float seam = exp(-pow((abs(turn) - .52) * 24., 2.));
+        float crease = fbm(vec2(turn * 5. + 2., q.y * 7.)) * .55 + vnoise(vec2(turn * 17., q.y * 23.)) * .2;
+        float t = lit * (.78 + .55 * crease) * (1. - .34 * seam);
+        vec3 c = warm(clamp(t * .92, 0., 1.05), side) * (.1 + 1.12 * t);
+        c += warm(.35, side) * exp(-abs(edge) * 34.) * .22 * glow; // 紙的邊
+        c += warm(.9, side) * exp(-abs(q.y - .012) * 90.) * .5 * glow; // 底下那一圈竹框
+        return vec4(c, cover);
+      }
+      void main() {
+        vec2 p = (uv - .5) * uSpan;
+        if (length(p) > 1.01) { o = vec4(0.); return; }
+        vec2 at = uLantern.xy;
+        vec3 c = mix(vec3(.062, .046, .112), vec3(.008, .010, .032), smoothstep(-.7, .75, p.y));
+        c += vec3(.9, .92, 1.) * (stars(p, 11.) * .8 + stars(p + 3.7, 19.) * .5) * smoothstep(-.5, .1, p.y);
+        c += warm(.3, .5) * exp(-length(p - at) * 2.3) * .2 * uPaper.x;
+        // 遠處的燈：越遠越小、越慢
+        for (int i = 0; i < 13; i++) {
+          float f = float(i), h = hash(vec2(f, 3.1)), g = hash(vec2(f * 1.7, 8.3));
+          if (f >= uPaper.w) break;
+          float near = .25 + .75 * fract(f * .618 + .2);
+          float size = .045 + .12 * near * near;
+          float y = fract(g + uTime * (.012 + .022 * near)) * 2.5 - 1.25;
+          float x = (h * 2. - 1.) * .95 + .05 * sin(uTime * .3 + f * 2.) * near;
+          vec2 q = (p - vec2(x, y)) / size;
+          float r = length(q - vec2(0., .4));
+          float blink = .75 + .25 * sin(uTime * (3. + h * 4.) + f * 9.);
+          c += warm(.4, h) * exp(-r * 1.3) * .22 * near * blink;
+          if (abs(q.x) < .7 && q.y > -.1 && q.y < 1.1) {
+            float w = width(clamp(q.y, 0., 1.)) * .47;
+            float m = smoothstep(.1, -.1, abs(q.x) - w) * smoothstep(-.05, .08, q.y) * smoothstep(1.06, .9, q.y);
+            float lit = exp(-pow(length(vec2(q.x, q.y - .16)), 2.) * 2.6);
+            c = mix(c, warm(.3 + .6 * lit, h) * (.35 + .9 * lit) * blink * (.45 + .55 * near), m);
+          }
+        }
+        // 山，和山裡的幾盞燈火
+        float ridge = -.60 + .16 * fbm(vec2(p.x * 1.6 + 2., 1.)) + .02 * vnoise(vec2(p.x * 24., 3.));
+        float back = -.50 + .2 * fbm(vec2(p.x * 1.1 + 7., 4.));
+        c = mix(c, vec3(.030, .027, .062) + warm(.2, .5) * .05 * uPaper.x * exp(-abs(p.x - at.x) * 2.), smoothstep(.006, -.006, p.y - back));
+        c = mix(c, vec3(.012, .011, .026) + warm(.22, .5) * exp(-(ridge - p.y) * 9.) * .1 * uPaper.x * exp(-abs(p.x - at.x) * 1.6), smoothstep(.005, -.005, p.y - ridge));
+        vec2 cell = floor(p * vec2(26., 30.)), e = fract(p * vec2(26., 30.)) - .5;
+        float home = step(.93, hash(cell + 2.)) * smoothstep(-.06, -.1, p.y - ridge) * smoothstep(-.34, -.2, p.y - ridge);
+        c += warm(.7, 0.) * home * smoothstep(.22, .05, length(e)) * .5;
+        // 手上這一盞
+        vec2 q = p - at;
+        float ca = cos(uLantern.w), sa = sin(uLantern.w);
+        q = mat2(ca, sa, -sa, ca) * q;
+        q = vec2(q.x / (uLantern.z * (.55 + .45 * uPaper.y)), q.y / uLantern.z + .46);
+        float side = .5 + .5 * sin(q.x * 3. + q.y * 5. - uTime * .7);
+        vec4 body = lantern(q, uPaper.x, 1.2, side);
+        c = mix(c, body.rgb, body.a);
+        c += warm(.45, side) * exp(-max(length((q - vec2(0., .42)) * vec2(1.05, .9)) - .42, 0.) * 6.5) * .17 * uPaper.x * (1. - body.a);
+        finish(c, 1., p);
+      }`,
     // 純正星火：一盞安靜的火，映在一片靜水上。火是一層薄薄的殼，火絲繞著它慢慢轉；外面披著幾層紗，火心有一顆星
     star: `${SCENE}
       ${COLORS2}
@@ -907,13 +1106,13 @@
     }`;
 
   // 火星：一顆佔兩格貼圖 A(x, y, vx, vy)、B(年齡, 壽命, 大小, 種類＋冷熱)
-  // 種類 0 火星（受重力）、1 餘燼（隨風飄）、2 會閃的餘燼、3 星點、4 彩屑
+  // 種類 0 火星（受重力）、1 餘燼（隨風飄）、2 會閃的餘燼、3 星點、4 彩屑、5 鐵珠（重，會落地彈起來）
   const SPARK_STEP = `#version 300 es
     precision highp float;
     precision highp sampler2D;
     uniform sampler2D uA, uB, uU, uV;
     uniform vec2 uUp;
-    uniform float uDt, uTime;
+    uniform float uDt, uTime, uBase;
     layout(location = 0) out vec4 oA;
     layout(location = 1) out vec4 oB;
     void main() {
@@ -922,14 +1121,22 @@
       b.x += uDt;
       if (b.x < b.y) {
         float kind = floor(b.w);
-        bool heavy = kind < .5 || kind > 3.5;
+        bool iron = kind > 4.5, heavy = kind < .5 || kind > 3.5;
         vec4 mine = vec4(1. - step(vec4(.5), abs(vec4(float((at.x + at.y * 3) % 4)) - vec4(0., 1., 2., 3.)))); // 每一顆跟著其中一層的氣流
         vec2 air = vec2(dot(texture(uU, a.xy), mine), dot(texture(uV, a.xy), mine));
         float seed = dot(vec2(at), vec2(12.9, 78.2));
         vec2 drift = vec2(sin(uTime * 1.7 + seed + a.y * 21.), cos(uTime * 1.3 + seed * 1.7 + a.x * 23.)) * (heavy ? .03 : .06);
-        a.zw += (air * (heavy ? .75 : .95) + drift - a.zw) * (1. - exp(-(heavy ? 1.5 : 2.6) * uDt));
-        a.zw += uUp * (kind > 2.5 && kind < 3.5 ? 0. : heavy ? -.42 : .035) * uDt;
+        if (iron) a.zw *= exp(-.5 * uDt);
+        else a.zw += (air * (heavy ? .75 : .95) + drift - a.zw) * (1. - exp(-(heavy ? 1.5 : 2.6) * uDt));
+        a.zw += uUp * (kind > 2.5 && kind < 3.5 ? 0. : iron ? -.74 : heavy ? -.42 : .035) * uDt;
         a.xy += a.zw * uDt;
+        if (iron && a.y < uBase && a.w < 0.) {
+          float bounce = fract(sin(seed) * 43758.5);
+          a.y = uBase;
+          a.w *= -.16 - .34 * bounce;
+          a.z = a.z * .55 + (bounce - .5) * .12;
+          b.x += .1 * b.y;
+        }
       }
       oA = a;
       oB = b;
@@ -951,14 +1158,14 @@
       float kind = floor(b.w);
       float speed = length(a.zw);
       vec2 dir = speed > 1e-3 ? a.zw / speed : vec2(0., 1.);
-      bool streak = kind < .5;
+      bool streak = kind < .5 || kind > 4.5;
       if (!streak) dir = vec2(0., 1.);
       float size = b.z * (1. - .45 * k);
       float seed = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
       float light = streak ? .75 + .25 * sin(uTime * 31. + seed * 60.) : .65 + .35 * sin(uTime * 5. + seed * 60.);
       if (kind > 1.5 && kind < 2.5) light = pow(max(0., sin(uTime * (2.4 + seed * 2.) + seed * 40.)), 3.);
       if (kind > 2.5 && kind < 3.5) light = .55 + .45 * sin(uTime * 13. + seed * 50.);
-      vec2 along = dir * corner.y * size * (streak ? 1.6 + min(speed * 7., 7.) : 2.4);
+      vec2 along = dir * corner.y * size * (kind > 4.5 ? 1.5 + min(speed * 24., 22.) : streak ? 1.6 + min(speed * 7., 7.) : 2.4);
       vec2 across = vec2(-dir.y, dir.x) * corner.x * size * (streak ? 1.5 : 2.4);
       gl_Position = vec4((a.xy + along + across) * 2. - 1., 0., 1.);
       vInfo = vec4(k, kind, fract(b.w), light * smoothstep(0., .06, k) * pow(1. - k, .8));
@@ -979,8 +1186,12 @@
         float cross = exp(-abs(q.x) * 26.) * exp(-abs(q.y) * 3.4) + exp(-abs(q.y) * 26.) * exp(-abs(q.x) * 3.4);
         halo = halo * .5 + cross * .9;
         c = mix(uLight, uWhite, .6);
-      } else if (vInfo.y > 3.5) {
+      } else if (vInfo.y > 3.5 && vInfo.y < 4.5) {
         c = mix(hue(vInfo.z * 1.02), vec3(1.), .25);
+      } else if (vInfo.y > 4.5) {
+        // 鐵珠：剛飛出來是白的，一下子就變金，落地前轉成暗紅
+        c = ramp(clamp(.86 - vInfo.x * .66 - vInfo.z * .45, .1, 1.));
+        core *= .62;
       }
       o = vec4((mix(c, uWhite, core * .7) * core * 1.25 + c * halo * .42) * vInfo.w, 0.);
     }`;
@@ -1168,7 +1379,7 @@
 
     /** 趁空檔先編一個還沒用到的場景；全部編好了回傳 false。 */
     function prepare() {
-      const name = ['sea', 'moon', 'galaxy', 'sun', 'aurora', 'star'].find((item) => !programs[item] && !failed.has(item));
+      const name = ['sea', 'moon', 'galaxy', 'sun', 'aurora', 'star', 'field', 'sky', 'lotus'].find((item) => !programs[item] && !failed.has(item));
       if (!name || lost) return false;
       scenes(name);
       return true;
@@ -1457,7 +1668,7 @@
           bindTexture(u, 'uB', 1, spark.read.textures[1]);
           bindTexture(u, 'uU', 2, vel.read.textures[0]);
           bindTexture(u, 'uV', 3, vel.read.textures[1]);
-          setValues(u, { uUp: up, uDt: dt, uTime: time % 1000 });
+          setValues(u, { uUp: up, uDt: dt, uTime: time % 1000, uBase: p.baseY });
           blit(spark.write);
           spark.swap();
         }

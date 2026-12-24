@@ -1,8 +1,9 @@
-// 主畫面圖示用的火：用網站自己的火環與火焰引擎，把二十一種火各拍一張，壓成 flame-pictures.bin。
+// 主畫面圖示用的火：用網站自己的火環與火焰引擎，把二十八種火各拍一張，壓成 flame-pictures.bin。
 // 伺服器（flame-icon.js）再依目前的火（種類、變體顏色、融合）做出 PNG 圖示。
 //
 // 用法：先 node server.js，再
 //   PLAYWRIGHT=/路徑/playwright/index.mjs CHROME=/usr/bin/google-chrome node tools/make-icons.mjs http://localhost:3000 [預覽圖.png]
+//   加上 --only=wisp,iron 只重拍這幾種，其他沿用原本的照片。
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -11,21 +12,23 @@ import { fileURLToPath } from 'node:url';
 const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const url = process.argv[2] || 'http://localhost:3000';
-const preview = process.argv[3];
+const preview = process.argv[3]?.startsWith('--') ? '' : process.argv[3];
+const only = (process.argv.find((item) => item.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
 const SIZE = 400; // 每張照片的邊長
 const RING = 0.78; // 火環直徑佔照片多少：四周留給 Android 的安全區，iPhone 用的時候會裁近一點
 // 每種火拍第幾秒的樣子（和火譜不同：圖示很小，要挑火最飽滿的一刻）
 const AT = {
   ember: 3.6, azure: 2.8, dream: 3.6, forest: 2.8, spark: 3.2, rainbow: 5.2, frost: 5.2,
   thunder: 2.8, tide: 2.6, moon: 4, phoenix: 2, heart: 3.6, echo: 4, 'blue-party': 2.4,
-  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2
+  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2,
+  wildfire: 2.9, wisp: 2.2, whirl: 1.4, iron: 0.95, sparkler: 6.4, lotus: 5.4, lantern: 5
 };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 500, height: 800 } });
 await page.goto(url);
 await page.waitForFunction(() => window.firePassCodex && window.firePassFluidFire?.supported);
-const shots = await page.evaluate(async ({ SIZE, RING, AT }) => {
+const shots = await page.evaluate(async ({ SIZE, RING, AT, only }) => {
   document.getElementById('persistentFlameCanvas').remove();
   window.firePassHearth.engine = ''; // 停下畫面上的火，引擎借來拍照
   const { FLAMES } = window.firePassFlames;
@@ -45,6 +48,10 @@ const shots = await page.evaluate(async ({ SIZE, RING, AT }) => {
   const at = (N - ring) / 2;
   const out = {};
   for (const type of window.firePassCodex.order) {
+    if (only.length && !only.includes(type)) {
+      out[type] = null;
+      continue;
+    }
     const [, primary, secondary] = FLAMES[type][2].map(hex);
     const colors = { primary, secondary, light: primary.map((v) => Math.min(255, v + 80)), dark: secondary.map((v) => Math.max(0, v - 45)) };
     const flame = make(Math.round(ring * 1.04));
@@ -107,14 +114,26 @@ const shots = await page.evaluate(async ({ SIZE, RING, AT }) => {
     out[type] = [btoa(text), FLAMES[type][2].map((color) => color.slice(1).toLowerCase()).join('-')];
   }
   return out;
-}, { SIZE, RING, AT });
+}, { SIZE, RING, AT, only });
 await browser.close();
 
 // 一張照片：每一列先記和左邊、上面的差（壓得比較小），再壓縮
 const parts = [];
 const items = {};
 let offset = 0;
-for (const [type, [text, palette]] of Object.entries(shots)) {
+const file = path.join(root, 'flame-pictures.bin');
+const old = only.length ? fs.readFileSync(file) : null;
+const oldHead = old && JSON.parse(old.subarray(4, 4 + old.readUInt32LE(0)));
+for (const [type, shot] of Object.entries(shots)) {
+  if (!shot) {
+    const [from, long, palette] = oldHead.items[type];
+    const start = 4 + old.readUInt32LE(0) + from;
+    items[type] = [offset, long, palette];
+    offset += long;
+    parts.push(old.subarray(start, start + long));
+    continue;
+  }
+  const [text, palette] = shot;
   const rgb = Buffer.from(text, 'base64');
   const flat = Buffer.alloc(rgb.length);
   const row = SIZE * 3;
@@ -132,7 +151,6 @@ for (const [type, [text, palette]] of Object.entries(shots)) {
 const head = Buffer.from(JSON.stringify({ size: SIZE, ring: RING, items }));
 const length = Buffer.alloc(4);
 length.writeUInt32LE(head.length);
-const file = path.join(root, 'flame-pictures.bin');
 fs.writeFileSync(file, Buffer.concat([length, head, ...parts]));
 console.log(file, Math.round(fs.statSync(file).size / 1024), 'KB');
-if (preview) fs.writeFileSync(preview, Buffer.concat(Object.values(shots)));
+if (preview) fs.writeFileSync(preview, Buffer.concat(Object.values(shots).filter(Boolean)));

@@ -107,6 +107,34 @@
       { id: 'aurora-north', label: '北境', chance: .15, style: 'a', glow: '120,255,200', hue: -10, speed: 3.6, ringSpeed: 3.9, flashSpeed: 2.7, scale: 1.03, brightness: 1.16, saturate: 1.08 },
       { id: 'aurora-phantom', label: '幻光', chance: .07, style: 'b', glow: '170,120,255', hue: 14, speed: 3.0, ringSpeed: 3.25, flashSpeed: 2.2, scale: 1.04, brightness: 1.2, saturate: 1.16 }
     ],
+    wildfire: [
+      { id: 'wildfire-spring', label: '春生', chance: .2, style: 'a', glow: '214,236,120', hue: 8, speed: 2.8, ringSpeed: 3.02, flashSpeed: 2.13, scale: 1.035, brightness: 1.16, saturate: 1.1 },
+      { id: 'wildfire-autumn', label: '秋原', chance: .1, style: 'b', glow: '255,150,70', hue: -7, speed: 2.4, ringSpeed: 2.59, flashSpeed: 1.82, scale: 1.035, brightness: 1.18, saturate: 1.18 }
+    ],
+    wisp: [
+      { id: 'wisp-guide', label: '引路', chance: .2, style: 'a', glow: '190,230,255', hue: 16, speed: 3.8, ringSpeed: 4.1, flashSpeed: 2.89, scale: 1.035, brightness: 1.18, saturate: 1.12 },
+      { id: 'wisp-swarm', label: '群燐', chance: .1, style: 'b', glow: '190,255,170', hue: -16, speed: 3.1, ringSpeed: 3.35, flashSpeed: 2.36, scale: 1.035, brightness: 1.2, saturate: 1.2 }
+    ],
+    whirl: [
+      { id: 'whirl-dragon', label: '赤蛟', chance: .2, style: 'a', glow: '255,110,90', hue: -8, speed: 2.2, ringSpeed: 2.38, flashSpeed: 1.67, scale: 1.035, brightness: 1.16, saturate: 1.14 },
+      { id: 'whirl-twin', label: '雙旋', chance: .1, style: 'b', glow: '255,190,110', hue: 9, speed: 2.6, ringSpeed: 2.81, flashSpeed: 1.98, scale: 1.035, brightness: 1.2, saturate: 1.1 }
+    ],
+    iron: [
+      { id: 'iron-tree', label: '火樹', chance: .18, style: 'a', glow: '255,190,100', hue: -5, speed: 2.2, ringSpeed: 2.38, flashSpeed: 1.67, scale: 1.035, brightness: 1.18, saturate: 1.16 },
+      { id: 'iron-silver', label: '銀花', chance: .09, style: 'b', glow: '236,240,255', hue: 0, speed: 2.6, ringSpeed: 2.81, flashSpeed: 1.98, scale: 1.035, brightness: 1.24, saturate: 1, pale: .42 }
+    ],
+    sparkler: [
+      { id: 'sparkler-peony', label: '牡丹', chance: .18, style: 'a', glow: '255,170,160', hue: -10, speed: 3.2, ringSpeed: 3.46, flashSpeed: 2.43, scale: 1.035, brightness: 1.18, saturate: 1.16 },
+      { id: 'sparkler-pine', label: '松葉', chance: .09, style: 'b', glow: '255,230,150', hue: 10, speed: 2.6, ringSpeed: 2.81, flashSpeed: 1.98, scale: 1.035, brightness: 1.22, saturate: 1.08 }
+    ],
+    lotus: [
+      { id: 'lotus-karma', label: '業火', chance: .18, style: 'a', glow: '255,110,70', hue: 7, speed: 2.5, ringSpeed: 2.7, flashSpeed: 1.9, scale: 1.035, brightness: 1.18, saturate: 1.14 },
+      { id: 'lotus-twin', label: '並蒂', chance: .09, style: 'b', glow: '255,150,190', hue: -14, speed: 3.1, ringSpeed: 3.35, flashSpeed: 2.36, scale: 1.035, brightness: 1.18, saturate: 1.06 }
+    ],
+    lantern: [
+      { id: 'lantern-festival', label: '千燈', chance: .15, style: 'a', glow: '255,205,120', hue: 4, speed: 3.4, ringSpeed: 3.67, flashSpeed: 2.58, scale: 1.035, brightness: 1.18, saturate: 1.1 },
+      { id: 'lantern-far', label: '遠行', chance: .07, style: 'b', glow: '255,160,120', hue: -8, speed: 4, ringSpeed: 4.32, flashSpeed: 3.04, scale: 1.035, brightness: 1.14, saturate: 1.14 }
+    ],
     // 燧火的變體由伺服器在擦出火時決定（server.js FLINT_VARIANTS），這裡只負責顯示
     flint: [
       { id: 'flint-steel', label: '火鐮', chance: .2, style: 'sparkle', glow: '255,226,150', hue: 6, speed: 2.4, ringSpeed: 2.6, flashSpeed: 1.8, scale: 1.04, brightness: 1.2, saturate: 1.08 },
@@ -170,6 +198,20 @@
     'aurora-north': { note: '光幕摺得更深，流動緩慢而壯闊', burn: { fold: 1.6, tempo: 0.8 } },
     'flint-steel': { note: '每一次擊打都濺出一大把火星，火被打得又高又亮', burn: { strikePower: 1.9, strikeEvery: 0.7, height: 1.15, density: 0.85, cool: 0.06 } },
     'flint-tinder': { note: '火星落在火絨上慢慢引燃，火燒得低而柔、餘燼不斷', burn: { strikePower: 0.6, tempo: 0.8, height: 0.8, width: 1.3, embers: 8, cool: 0.14 } },
+    'wildfire-spring': { note: '火一走過，草就搶著長回來，一輪接著一輪，停不下來', burn: { spread: 1.4, grass: 1.3, spray: 0.7 } },
+    'wildfire-autumn': { note: '草又高又乾，火頭竄得更高，火星被風捲得滿天都是', burn: { height: 1.35, spray: 2.4, grass: 1.15 } },
+    'wisp-guide': { note: '只剩一盞大的，慢慢飄在前面，像在替人帶路', burn: { wisps: 1, size: 1.6, drift: 0.7 } },
+    'wisp-swarm': { note: '分成好幾盞小的，追來追去，手指一靠近就散開', burn: { wisps: 6, size: 0.7, drift: 1.4 } },
+    'whirl-dragon': { note: '火柱收得又細又長，轉得更快，像一條往上竄的蛟龍', burn: { spin: 1.4, width: 0.74, height: 1.1 } },
+    'whirl-twin': { note: '兩根火柱繞著彼此轉，一前一後，分不開', burn: { columns: 2 } },
+    'iron-tree': { note: '一杓接著一杓地潑，前一樹還沒落完，後一樹又開了', burn: { strikes: 1.7 } },
+    'iron-silver': { note: '鐵水燒得更白、更燙，炸開是一整片銀色的花', burn: { spray: 1.35, strikes: 0.85 } },
+    'sparkler-peony': { note: '火花開得又大又慢，一朵一朵看得清清楚楚', burn: { needles: 0.5, needleSize: 1.3 } },
+    'sparkler-pine': { note: '細細密密的松葉火花，像停不下來的掌聲', burn: { needles: 1.7, needleSize: 0.86 } },
+    'lotus-karma': { note: '開得更快、更滿，火舌不停從花瓣之間竄出來', burn: { bloom: 1.12, tempo: 1.35, height: 1.08, sparks: 3 } },
+    'lotus-twin': { note: '同一窩炭裡開出兩朵，一起開、一起合', burn: { twin: 0.2 } },
+    'lantern-festival': { note: '遠遠近近全是燈，一盞一盞往上飄，把山谷照亮', burn: { lamps: 1.6, size: 0.84 } },
+    'lantern-far': { note: '燈飄得又高又遠，只剩小小一盞，安靜地亮著', burn: { size: 0.66, tempo: 0.75 } },
     'aurora-phantom': { note: '光幕流動得更快，忽明忽暗像幻影', burn: { tempo: 1.4, flicker: 1.6, phantom: 1 } }
   };
   const OTHERWORLD = { note: '顏色翻轉成互補色，像另一個世界的火', burn: {} };
@@ -178,7 +220,7 @@
   for (const choices of Object.values(VARIANTS)) {
     for (const choice of choices) {
       choice.hue = Math.max(-34, Math.min(34, Math.round(choice.hue * 1.9)));
-      choice.saturate = PALE.has(choice.id) ? 0.82 : Math.round((1 + (choice.saturate - 1) * 1.9) * 100) / 100;
+      choice.saturate = choice.pale || (PALE.has(choice.id) ? 0.82 : 0) || Math.round((1 + (choice.saturate - 1) * 1.9) * 100) / 100;
       choice.brightness = 1 + (Math.min(1.3, choice.brightness) - 1) * 0.4; // 火本身已經曝光得夠亮，再提亮只會變成一片白
     }
   }

@@ -18,7 +18,7 @@ rarity = (ROOT / 'public' / 'flame-rarity-engine-v3.js').read_text('utf8')
 names = re.findall(r"^\s+'?[a-z-]+'?: \['([^']+)', '(?:common|rare|epic|special)'", rarity, re.M)
 variants = re.findall(r"label: '([^']+)'", (ROOT / 'public' / 'flame-variant-system.js').read_text('utf8'))
 server = re.findall(r"\['([^']{1,4})', 0\.\d+\]", (ROOT / 'server.js').read_text('utf8'))
-assert len(names) >= 21 and len(variants) >= 54, (len(names), len(variants))
+assert len(names) >= 28 and len(variants) >= 68, (len(names), len(variants))
 
 # 介面上用襯線字的句子
 LINES = '''

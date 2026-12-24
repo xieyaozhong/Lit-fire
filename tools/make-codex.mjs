@@ -1,7 +1,8 @@
-// 火譜的圖：用網站自己的火焰引擎，把二十一種火各拍一張，拼成 public/codex-fires.webp（7 欄 × 3 列）。
+// 火譜的圖：用網站自己的火焰引擎，把二十八種火各拍一張，拼成 public/codex-fires.webp（7 欄 × 4 列）。
 //
 // 用法：先 node server.js，再
 //   PLAYWRIGHT=/路徑/playwright/index.mjs CHROME=/usr/bin/google-chrome node tools/make-codex.mjs http://localhost:3000
+//   加上 --only=wisp,iron 只重拍這幾種，其他沿用原本的圖。
 //   加上 --times 會輸出每種火在不同時間的樣子（codex-times.jpg），用來挑下面 AT 的秒數。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,12 +12,14 @@ const { chromium } = await import(process.env.PLAYWRIGHT || 'playwright');
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const url = process.argv[2] || 'http://localhost:3000';
 const compare = process.argv.includes('--times');
+const only = (process.argv.find((item) => item.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
 const CELL = compare ? 130 : 240;
 // 每種火拍第幾秒的樣子
 const AT = {
   ember: 3.6, azure: 2.8, dream: 3.6, forest: 2.8, spark: 3.2, rainbow: 2, frost: 5.2,
   thunder: 2.8, tide: 2.6, moon: 4, phoenix: 2, heart: 3.6, echo: 4, 'blue-party': 2.4,
-  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2
+  dawn: 5.6, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2,
+  wildfire: 2.9, wisp: 2.2, whirl: 1.4, iron: 0.95, sparkler: 6.4, lotus: 5.4, lantern: 5
 };
 const TIMES = [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.2];
 
@@ -24,7 +27,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || un
 const page = await browser.newPage({ viewport: { width: 500, height: 800 } });
 await page.goto(url);
 await page.waitForFunction(() => window.firePassCodex && window.firePassFluidFire?.supported);
-const data = await page.evaluate(async ({ CELL, AT, TIMES, compare }) => {
+const data = await page.evaluate(async ({ CELL, AT, TIMES, compare, only }) => {
   document.getElementById('persistentFlameCanvas').remove();
   window.firePassHearth.engine = ''; // 停下畫面上的火，引擎借來拍照
   const { FLAMES } = window.firePassFlames;
@@ -39,12 +42,22 @@ const data = await page.evaluate(async ({ CELL, AT, TIMES, compare }) => {
   const s = sheet.getContext('2d');
   s.fillStyle = '#0b090a';
   s.fillRect(0, 0, sheet.width, sheet.height);
+  if (only.length) {
+    const old = new Image();
+    old.src = '/codex-fires.webp';
+    await old.decode();
+    s.drawImage(old, 0, 0);
+  }
   const canvas = document.createElement('canvas');
   const size = Math.round((CELL * 2.6) / 2.04); // 只留環裡面的部分
   canvas.width = canvas.height = size * 2;
   const ctx = canvas.getContext('2d');
   let index = 0;
   for (const type of order) {
+    if (only.length && !only.includes(type)) {
+      index += 1;
+      continue;
+    }
     fire.reset();
     fire.quality = 1;
     const [, primary, secondary] = FLAMES[type][2].map(hex);
@@ -72,7 +85,7 @@ const data = await page.evaluate(async ({ CELL, AT, TIMES, compare }) => {
     }
   }
   return sheet.toDataURL(compare ? 'image/jpeg' : 'image/webp', 0.86);
-}, { CELL, AT, TIMES, compare });
+}, { CELL, AT, TIMES, compare, only });
 const out = compare ? path.join(process.cwd(), 'codex-times.jpg') : path.join(root, 'public', 'codex-fires.webp');
 fs.writeFileSync(out, Buffer.from(data.split(',')[1], 'base64'));
 console.log(out, Math.round(fs.statSync(out).size / 1024), 'KB');

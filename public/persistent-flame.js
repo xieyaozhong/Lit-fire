@@ -206,6 +206,8 @@
   function noise(t) {
     return 0.5 * Math.sin(t * 8.3) * Math.sin(t * 3.1 + 1.3) + 0.3 * Math.sin(t * 13.7 + 0.7) + 0.2 * Math.sin(t * 21.3 + 2.1);
   }
+  // 原本的畫法沒有的火，用燒法最像的那一種代替（顏色還是自己的）
+  const LIKE = { wildfire: 'azure', wisp: 'dream', whirl: 'phoenix', iron: 'spark', sparkler: 'spark', lotus: 'heart', lantern: 'moon' };
   function classicCoals(cx, cy, r, t) {
     const heat = 0.3 + 0.08 * Math.sin(t * 1.3) + 0.5 * Math.max(stoke, hearth.gather);
     const g = ctx.createRadialGradient(cx, cy + r * 0.92, 0, cx, cy + r * 0.92, r * 0.95);
@@ -284,7 +286,7 @@
     ctx.clip();
     if (lit && window.firePassThemedFire) {
       ctx.globalAlpha = 0.3 + 0.7 * hearth.gain;
-      window.firePassThemedFire.draw(window.firePassThemedFire.has(type) ? type : 'spark', ctx, { ...env, colors });
+      window.firePassThemedFire.draw(window.firePassThemedFire.has(type) ? type : LIKE[type] || 'spark', ctx, { ...env, colors });
     } else {
       classicCoals(cx, cy, radius, t);
     }

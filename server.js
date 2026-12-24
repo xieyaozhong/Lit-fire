@@ -27,6 +27,7 @@ const RARITY_RANK = {
   heart: 3, echo: 3, 'blue-party': 3, dawn: 3,
   dark: 4, 'pure-spark': 4,
   moon: 2, phoenix: 2, sakura: 3, galaxy: 3, aurora: 4,
+  wildfire: 2, wisp: 2, whirl: 2, iron: 3, sparkler: 3, lotus: 3, lantern: 4,
   flint: 4
 };
 // 燧火：兩支都還沒有火的手機，在幾秒內連續碰兩下（像敲燧石一樣）一起擦出的火。
@@ -997,7 +998,7 @@ function serveManifest(req, res, url) {
   // 沒有指定顏色時，使用「換圖示」存下的選擇（cookie），否則用預設火焰。
   const key = lookKey(parseLook(url.searchParams.get('c') || readCookie(req, 'fp_icon')));
   const icon = (size, purpose) => ({
-    src: `/flame-icon.png?c=${key}&s=${size}${purpose === 'maskable' ? '&m=1' : ''}&v=3`,
+    src: `/flame-icon.png?c=${key}&s=${size}${purpose === 'maskable' ? '&m=1' : ''}&v=4`,
     sizes: `${size}x${size}`,
     type: 'image/png',
     purpose
