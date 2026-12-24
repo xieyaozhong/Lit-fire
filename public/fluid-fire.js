@@ -54,6 +54,7 @@
   let DT = 0;
   let last = 0;
   let power = 1; // 點著、傳火時整把火的旺盛程度
+  let vigor = 1; // 同一件事，但是慢慢跟上：決定大小、水位這些形狀，才不會一瞬間跳出來
   let tilt = [0, 1]; // 真正的上方在畫面的哪個方向
   let duo = 0; // 融合火：兩種顏色在火裡繞
   let paired = false; // 上一格是不是融合火
@@ -469,7 +470,7 @@
     const swing = 0.5 - 0.5 * Math.cos((T / 11) * TAU + 0.9);
     const flood = swing * swing * (3 - 2 * swing);
     const tall = B('waves', 1);
-    const level = -0.98 + sea.fill * Math.min(1, power + 0.1) * (0.56 + 0.32 * flood + B('depth', 0));
+    const level = -0.98 + sea.fill * Math.min(1, vigor + 0.1) * (0.56 + 0.32 * flood + B('depth', 0));
     sea.drift += DT * (0.2 + 0.5 * flood);
     // 一道一道的大浪：從左邊起、越來越高、往前傾，過了中間就捲下來摔碎
     state.next ??= 0.2;
@@ -813,8 +814,8 @@
     const sea = pool();
     const cycle = (T / 16 + 0.02) % 1;
     const ease = (v) => (1 - Math.cos(Math.PI * clamp(v))) / 2;
-    const r = 0.27 * B('sunSize', 1) * (0.55 + 0.45 * sea.fill) * Math.min(1, 0.45 + 0.55 * power);
-    const level = -0.98 + sea.fill * Math.min(1, power + 0.1) * 0.5;
+    const r = 0.27 * B('sunSize', 1) * (0.55 + 0.45 * sea.fill) * Math.min(1, 0.45 + 0.55 * vigor);
+    const level = -0.98 + sea.fill * Math.min(1, vigor + 0.1) * 0.5;
     const up = ease((cycle - 0.03) / 0.36);
     const melt = ease((cycle - 0.8) / 0.17);
     const low = level - r * 1.15;
@@ -911,7 +912,7 @@
     body.v += (-26 * (body.x - want) - 2.4 * body.v) * DT;
     body.x = clamp(body.x + body.v * DT, -0.6, 0.6);
     body.grown += (1 - body.grown) * (1 - Math.exp(-DT * 1.9));
-    const alive = body.grown * Math.min(1.25, 0.25 + 0.75 * power);
+    const alive = body.grown * Math.min(1.25, 0.1 + 0.9 * vigor);
     const tall = 1.14 * B('height', 1) * alive ** 0.8 * (1 + 0.022 * Math.sin(T * 1.7) + 0.012 * Math.sin(T * 4.3));
     const wide = 0.2 * B('width', 1) * alive ** 0.5 * (1 + 0.03 * Math.sin(T * 1.7 + 2.4));
     const low = -0.52;
@@ -925,7 +926,7 @@
     }
     return {
       lift: 3.4, draft: [0.12, 0.3], lean: [0, 0, 0, 0], swirl: 13, wild: 1.7, stiff: 1.2, cool: 0.95, coolHot: 0.4, damp: 0.5, stretch: 0.8, detail: 0, fiber: 0, silk: 0.03, veil: 0.15, strand: 0, glow: 0.34, soot: 0, smoke: 0, mottle: 0.2, bed: 0, root: 0, aura: 0.4,
-      thick: [0.7, 1.1], tone: [1.5, 1.3, 1],
+      thick: [0.9, 1.4], tone: [2, 1.4, 1.02], ...(events.length ? { cool: 1.7, lift: 7, stretch: 2, swirl: 8 } : {}),
       scene: ['star', { uBody: [low, tall, wide, body.x], uStar: [0.37, star, twinkle * Math.sqrt(star) * clamp(alive * 1.2), -0.6], uVeil: [0.42 + 0.06 * Math.sin(T * 0.8), 1, breath() * Math.sqrt(B('density', 1)) * clamp(alive * 1.3), 1] }]
     };
   }
@@ -1015,8 +1016,8 @@
     for (let i = count(15 * B('spray', 1), 'field'); i > 0; i -= 1) fly(head - rand(0, 0.3), rand(0.08, 0.5), gust * rand(0.7, 1.6), rand(0.3, 1.2), rand(0.7, 1.5), rand(0.008, 0.016));
     embers(2.5, { w: 0.7, y: [0.1, 0.4], life: [1.4, 2.6] });
     const lamps = new Float32Array(16);
-    lamps.set([Math.min(0.92, head - 0.08), -0.36, 1.25 * power * Math.min(1, 0.5 + age * 0.4) * (0.85 + 0.15 * wave(T * 7)), 0.42], 0);
-    lamps.set([Math.max(from, head - 0.6), -0.4, 0.5 * power * Math.min(1, age * 0.5), 0.4], 4);
+    lamps.set([Math.min(0.92, head - 0.08), -0.36, 1.25 * vigor * Math.min(1, 0.5 + age * 0.4) * (0.85 + 0.15 * wave(T * 7)), 0.42], 0);
+    lamps.set([Math.max(from, head - 0.6), -0.4, 0.5 * vigor * Math.min(1, age * 0.5), 0.4], 4);
     return {
       ...CAMP, lift: 9.5, wind: [5.2 * gust, 0], stiff: 1.4, draft: [0.3, 0.8], wild: 6, cool: 1.55, soot: 0.6, smoke: 0.24, bed: 0, root: 0, glow: 0.62, aura: 0.8, floor: 0,
       scene: ['field', { uFire: [from, age, start, more], uGrass: [0.27 * B('grass', 1), 0.55 * gust, back, lap], uLamp: lamps, uMoonlight: 0.7 }]
@@ -1072,7 +1073,7 @@
       put(w.x, w.y - 0.018, 0.068 * big, 1.25 * on * flick, w.vx, 0.28 + w.vy, null, (layer + 1) % 4);
       for (let k = 1; k <= 3; k += 1) put(w.x - w.vx * 0.11 * k + 0.02 * k * Math.sin(T * 3.1 + w.seed + k), w.y + 0.075 * k * big, (0.066 - 0.013 * k) * big, (0.62 - 0.13 * k) * on * flick, w.vx * 0.4, 0.85, null, layer);
       if (Math.random() < DT * 1.4 * on) fly(w.x + rand(-0.05, 0.05), w.y + rand(0, 0.1), rand(-0.1, 0.1), rand(0.02, 0.2), rand(1.4, 2.8), rand(0.008, 0.016), 2);
-      if (i < 4) lamps.set([w.x, w.y - CENTER, 0.85 * on * flick * Math.sqrt(big) * power, 0.5 * Math.sqrt(big)], i * 4);
+      if (i < 4) lamps.set([w.x, w.y - CENTER, 0.85 * on * flick * Math.sqrt(big) * vigor, 0.5 * Math.sqrt(big)], i * 4);
     });
     // 貼著地的霧
     for (const side of [-1, 1]) for (const u of [0.2, 0.62]) put(side * u, 0.03, 0.13, 0.085 * (0.5 + wave(T * 0.8 + u * 9 + side * 4)), side * 0.16, 0, null, side < 0 ? 0 : 3);
@@ -1134,7 +1135,7 @@
     if (wait <= 0) {
       const lean = rand(-0.1, 0.1);
       const x = rand(-0.05, 0.05);
-      const n = Math.round(330 * Math.min(1.35, Math.sqrt(strong) * B('spray', 1)));
+      const n = Math.round(330 * clamp(vigor) * Math.min(1.35, Math.sqrt(strong) * B('spray', 1)));
       for (let i = 0; i < n; i += 1) {
         // 中間的衝得高、旁邊的散得開：一把張開的傘
         const u = rand(-1, 1);
@@ -1194,7 +1195,8 @@
     const willow = clamp((at - 0.58) / 0.08) * clamp((0.86 - at) / 0.06);
     const last = clamp((at - 0.82) / 0.03) * clamp((0.95 - at) / 0.03);
     state.needles ??= [];
-    const rate = B('needles', 1);
+    const force = clamp(vigor * 1.15);
+    const rate = B('needles', 1) * force;
     const reach = B('needleSize', 1);
     const shoot = (length, kids, sag, thick, life) => {
       const angle = rand(0, TAU);
@@ -1232,10 +1234,10 @@
       burst(ball[0], 0.02, 12, { speed: [0.2, 0.7], fan: 0.45, life: [0.3, 0.8] });
     }
     const lamps = new Float32Array(16);
-    lamps.set([ball[0], ball[1] - CENTER, (0.25 + 1.1 * busy * (0.7 + 0.5 * wave(T * 11))) * grow * (1 - drop) * power, 0.5], 0);
+    lamps.set([ball[0], ball[1] - CENTER, (0.25 + 1.1 * busy * (0.7 + 0.5 * wave(T * 11))) * grow * (1 - drop) * vigor, 0.5], 0);
     return {
       lift: 6, draft: [0.1, 0.3], stretch: 1.5, swirl: 9, wild: 2.4, stiff: 1.5, cool: 1.7, coolHot: 0.3, soot: 0.5, smoke: 0.2, bed: 0, root: 0, glow: 0.7, aura: 0.6, floor: 0,
-      twigs: { ball, bob, size: 0.043 * grow * B('size', 1) * (1 + 0.05 * Math.sin(T * 23)), drop, heat: grow, busy },
+      twigs: { ball, bob, size: 0.043 * grow * force * (1 + 0.05 * Math.sin(T * 23)), drop, busy: busy * force },
       scene: ['field', { uFire: [0, 0, 0.1, 0.1], uGrass: [0.2, 0.12 + 0.08 * Math.sin(T * 0.6), 0.1, 0], uLamp: lamps, uMoonlight: 0.75 }]
     };
   }
@@ -1260,7 +1262,7 @@
     const rings = twin ? [[6, 1.24, 0.6, 0.16, 0], [5, 0.62, 0.52, 0.14, 0.5]] : [[9, 1.28, 0.8, 0.17, 0], [8, 0.86, 0.72, 0.165, 0.5], [6, 0.42, 0.6, 0.145, 0.2]];
     const [ce, se] = [Math.cos(0.42), Math.sin(0.42)]; // 從斜上方看下去
     for (const off of twin ? [-twin, twin] : [0]) {
-      const alive = Math.min(1.15, power) * state.grown * B('height', 1) * (1 + 0.012 * Math.sin(T * 1.6 + off * 4));
+      const alive = Math.min(1.12, vigor) * state.grown * B('height', 1) * (1 + 0.012 * Math.sin(T * 1.6 + off * 4));
       rings.forEach(([n, lean, long, wide, shift], ring) => {
         for (let k = 0; k < n; k += 1) {
           const id = k + ring * 11 + (off > 0 ? 40 : 0);
@@ -1307,7 +1309,7 @@
     embers(2 + 5 * full, { w: 0.4, y: [0.3, 0.9] });
     return {
       lift: 6.5, stretch: 1.8, swirl: 7, wild: 3, stiff: 2.4, cool: 1.8, coolHot: 0.24, draft: [0.34, 0.6], soot: 0.2, root: 0, bed: 1, glow: 0.62, thick: [1, 1.5], tone: [2.7, 1.12, 1.06], depth: [0.62, 0.78, 1, 1.05], aura: 0.5,
-      scene: ['lotus', { uPetal: place, uShape: shape, uHeart: [0, -0.36, (0.86 + 0.1 * Math.sin(T * 1.6) + 0.16 * full) * Math.min(1.1, power) * breath() * state.grown, Math.min(26, petals.length)] }]
+      scene: ['lotus', { uPetal: place, uShape: shape, uHeart: [0, -0.36, (0.86 + 0.1 * Math.sin(T * 1.6) + 0.16 * full) * Math.min(1.1, vigor) * breath() * state.grown, Math.min(26, petals.length)] }]
     };
   }
 
@@ -1340,7 +1342,7 @@
     if (Math.random() < DT * 1.3) fly(bx + rand(-0.05, 0.05), by, rand(-0.1, 0.1), rand(-0.25, 0.05), rand(0.7, 1.5), rand(0.008, 0.014), 0, 0.2); // 燒著的紙屑
     return {
       lift: 6.5, draft: [0.2, 0.2], stretch: 1.6, swirl: 7, wild: 2.6, stiff: 3, cool: 1.9, coolHot: 0.24, soot: 0.15, smoke: 0.1, bed: 0, root: 0, glow: 0.5, aura: 0.3, floor: 0, thick: [1, 1.5],
-      scene: ['sky', { uLantern: [center[0], center[1], size, angle], uPaper: [flick * (0.45 + 0.55 * it.up) * Math.min(1.15, power) * Math.sqrt(B('density', 1)), puffed, 0.13, Math.round(8 * B('lamps', 1))] }]
+      scene: ['sky', { uLantern: [center[0], center[1], size, angle], uPaper: [flick * (0.45 + 0.55 * it.up) * Math.min(1.15, vigor) * Math.sqrt(B('density', 1)), puffed, 0.13, Math.round(8 * B('lamps', 1))] }]
     };
   }
 
@@ -1815,6 +1817,7 @@
     power = 1;
     tilt = env.up || [0, 1];
     power = runEvents() * (env.gain || 1);
+    vigor = Object.keys(state).length ? vigor + (power - vigor) * (1 - Math.exp(-real * 5)) : power;
     const result = TYPES[name]();
     variantExtras();
     power = 1;
@@ -1845,6 +1848,7 @@
     warmUntil = env.time + 4200;
 
     const colors = dress(env.colors);
+    if (name === 'pure-spark') colors.dark = [168, 66, 6]; // 很淡的黃，暗下去會發綠；換成深金，接到火的那一圈才漂亮
     const drawn = sim.frame({
       size: env.width * (env.dpr || 1), dt: DT, time: T, span: SPAN, params: p, colors,
       second: env.colorsB ? dress(env.colorsB) : null,
