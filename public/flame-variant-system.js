@@ -353,7 +353,9 @@
       card.removeAttribute('data-flame-complementary');
     }
 
-    button.style.setProperty('--variant-glow', fx.glow || '255,200,120');
+    // 異界把顏色整個翻過去，說明文字與環上的細線也要跟著畫面上看到的顏色
+    const glow = flame.variantStyle === 'otherworld' ? 'var(--fire-light-rgb)' : fx.glow || '255,200,120';
+    button.style.setProperty('--variant-glow', glow);
     button.style.setProperty('--variant-hue', fx.hue || '0deg');
     button.style.setProperty('--variant-speed', fx.speed || '3s');
     button.style.setProperty('--variant-ring-speed', fx.ringSpeed || fx.speed || '3s');
@@ -361,7 +363,7 @@
     button.style.setProperty('--variant-scale', String(fx.scale || 1));
     button.style.setProperty('--variant-brightness', String(fx.brightness || 1));
     button.style.setProperty('--variant-saturate', String(fx.saturate || 1));
-    card.style.setProperty('--variant-glow', fx.glow || '255,200,120');
+    card.style.setProperty('--variant-glow', glow);
     const profile = profileOf(flame.variantId);
     if (profile?.note) {
       noteNode.replaceChildren();
