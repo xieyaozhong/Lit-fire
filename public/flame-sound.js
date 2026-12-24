@@ -397,6 +397,11 @@
       // 滅了：一口白煙，和鐵冷掉的一聲悶響
       noise({ dur: 1.5, gain: 0.2, attack: 0.01, type: 'lowpass', freq: 5200, freqEnd: 420, q: 0.5, release: 1.4 });
       tone({ freq: 92, freqEnd: 44, dur: 0.5, gain: 0.2, attack: 0.004 });
+    } else if (name === 'hand') {
+      // 火路上每亮起一雙手，輕輕敲一下，越來越高
+      const freq = 392 * 1.122 ** Math.min(6, detail.step || 0);
+      tone({ freq, dur: 0.9, gain: 0.045, attack: 0.004 });
+      tone({ freq: freq * 2.76, dur: 0.35, gain: 0.014, attack: 0.002 });
     } else if (name === 'seal') {
       // 蓋印：一聲沉鼓，鐵環餘音
       tone({ freq: 104, freqEnd: 38, dur: 0.62, gain: 0.36, attack: 0.003 });

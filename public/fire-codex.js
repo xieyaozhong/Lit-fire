@@ -57,14 +57,18 @@
     }
   };
   const known = () => ORDER.filter((type) => book[type]).length;
-  const paintCount = () => { countNode.textContent = `${known()}／${ORDER.length}`; };
+  const unseen = () => ORDER.filter((type) => book[type] && book[type].seen === false);
+  const paintCount = () => {
+    countNode.textContent = `${known()}／${ORDER.length}`;
+    openButton.toggleAttribute('data-fresh', unseen().length > 0);
+  };
 
   // ---------- 記進火譜 ----------
   function record(type, { name = '', how = 'lit', from = '', rhythm = [] } = {}) {
     if (!ORDER.includes(type)) return;
     let entry = book[type];
     if (!entry) {
-      entry = book[type] = { at: Date.now(), how, from, n: 0, v: {} };
+      entry = book[type] = { at: Date.now(), how, from, n: 0, v: {}, seen: false };
       freshAt[type] = performance.now();
     }
     entry.n += 1;
@@ -230,6 +234,17 @@
     else renderAll();
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
+    const fresh = unseen();
+    if (type || !fresh.length) return;
+    const cells = fresh.map((item) => dialog.querySelector(`.codex-cell[data-type="${item}"]`));
+    cells.forEach((cell, i) => {
+      cell.style.setProperty('--i', i);
+      cell.classList.add('kindling');
+    });
+    cells[0].scrollIntoView({ block: 'center' });
+    fresh.forEach((item) => { book[item].seen = true; });
+    save();
+    paintCount();
   }
   openButton.addEventListener('click', () => open());
   dialog.addEventListener('click', (event) => {

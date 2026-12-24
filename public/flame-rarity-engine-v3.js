@@ -381,7 +381,6 @@
     if (sigilNode) sigilNode.textContent = meta[3];
     if (resetButton) resetButton.disabled = false;
     if (tempoLabel) tempoLabel.textContent = flame?.tempo ? `${flame.tempo} BPM` : '-- BPM';
-    if (ignitionText) ignitionText.innerHTML = '燃燒中';
     showBadge(type);
   }
 

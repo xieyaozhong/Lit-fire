@@ -423,19 +423,20 @@
     const span = 0.86 * Math.min(1.12, 0.72 + 0.28 * wings);
     const body = 0.66 + Math.sin(beat + 0.6) * 0.035; // 拍翅時身體上下浮
     for (const side of [-1, 1]) {
-      for (let i = 0; i < 18; i += 1) {
-        const u = i / 17;
+      for (let i = 0; i < 24; i += 1) {
+        const u = i / 23;
         const late = Math.sin(beat - u * 1.2); // 翼尖慢半拍
         const x = side * (0.05 + u * span);
         const y = body + 0.1 + u * (0.5 + 0.34 * late * wings) - u * u * 0.26;
         const lift = Math.cos(beat - u * 1.2) * 1.0 * u * wings;
-        const heat = alive * (0.72 - 0.26 * u) * (0.5 + 0.6 * wave(T * 3 + i * 2.1 + side * 7));
+        const heat = alive * (0.6 - 0.2 * u) * (0.62 + 0.42 * wave(T * 2.4 + u * 9 + side * 7));
         put(x, y, 0.062 * (1.2 - 0.55 * u), heat, side * (0.3 + 0.5 * u), 0.1 + lift);
         // 翼面：從翼骨往下、往外垂的飛羽，近身長、翼尖短
-        const long = 0.3 * (1 - u * 0.72) * (0.8 + 0.2 * late);
-        for (let k = 1; k <= 4; k += 1) {
-          const d = k / 4;
-          put(x + side * 0.07 * d * (1 - u), y - long * d, 0.056 * (1 - 0.3 * d) * (1.15 - 0.45 * u), heat * (0.82 - 0.5 * d), side * 0.35, lift * 0.6 - 0.25);
+        const long = 0.42 * (1 - u * 0.68) * (0.8 + 0.2 * late) * Math.min(1, 0.55 + u * 3);
+        const quill = 0.72 + 0.28 * Math.sin(u * 46); // 一根一根的羽毛，深淺相間
+        for (let k = 1; k <= 6; k += 1) {
+          const d = k / 6;
+          put(x + side * 0.08 * d * (1 - u), y - long * d, 0.052 * (1 - 0.24 * d) * (1.12 - 0.4 * u), heat * (0.86 - 0.46 * d) * quill, side * 0.3, lift * 0.6 - 0.35);
         }
       }
     }
@@ -452,12 +453,12 @@
     // 五條長長的尾羽：往下散開、尾端各有一點亮
     for (const lane of [-1, -0.5, 0, 0.5, 1]) {
       const reach = 0.74 - 0.16 * Math.abs(lane);
-      for (let i = 0; i <= 15; i += 1) {
-        const u = i / 15;
-        const x = lane * (0.03 + 0.5 * u ** 1.5) + Math.sin(T * 1.9 - u * 3.4 + lane * 2) * 0.055 * u;
-        const y = body - 0.1 - reach * u + 0.16 * Math.abs(lane) * u * u;
-        const eye = i === 15 ? 0.75 : 0;
-        put(x, y, 0.05 * (1 - 0.45 * u) + eye * 0.028, alive * ((0.72 - 0.4 * u) * (0.55 + 0.6 * wave(T * 2.6 + i * 1.4 + lane * 9)) + eye * 0.75), lane * 0.3, -0.45);
+      for (let i = 0; i <= 30; i += 1) {
+        const u = i / 30;
+        const x = lane * (0.03 + 0.56 * u ** 1.35) + Math.sin(T * 1.7 - u * 4.2 + lane * 2) * 0.1 * u;
+        const y = body - 0.1 - reach * u + 0.36 * Math.abs(lane) * u ** 2.6; // 尾端往上捲
+        const eye = i === 30 ? 0.6 : 0;
+        put(x, y, 0.047 * (1 - 0.42 * u) + eye * 0.03, alive * ((0.46 - 0.2 * u) * (0.7 + 0.42 * wave(T * 2.4 - u * 8 + lane * 9)) + eye * 0.7), lane * 0.3, -0.45);
       }
     }
     if (alive > 0.5) embers(3.5, { w: 0.7, y: [0.4, 1.2] });

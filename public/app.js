@@ -229,6 +229,9 @@ async function joinRoom(kind = 'open', { auto = false } = {}) {
   elements.createRoomButton.disabled = true;
   elements.joinRoomButton.disabled = true;
   setJoinMessage(auto ? '正在自動連線…（伺服器剛喚醒時要 30～60 秒）' : '正在連線…');
+  // 等的時候炭火一下一下地迸，讓人知道還在連
+  document.body.dataset.connecting = '';
+  const pulse = setInterval(() => window.firePassHearth?.tap(0.6), 1500);
 
   try {
     // 「一鍵換圖示」重新整理時，把原本的火帶回來。
@@ -249,6 +252,8 @@ async function joinRoom(kind = 'open', { auto = false } = {}) {
 
     state.deviceName = name;
     localStorage.setItem('firePassingName', name);
+    document.body.classList.add('entering');
+    await new Promise((resolve) => setTimeout(resolve, 240));
     enterExperience(data);
     setJoinMessage('');
     showToast(state.mode === 'open' ? '已連線，碰一下身邊的手機就能傳火' : `已進入私人房間 ${state.roomCode}`);
@@ -257,6 +262,9 @@ async function joinRoom(kind = 'open', { auto = false } = {}) {
     setJoinMessage(error.message, true);
     return false;
   } finally {
+    clearInterval(pulse);
+    delete document.body.dataset.connecting;
+    document.body.classList.remove('entering');
     elements.createRoomButton.disabled = false;
     elements.joinRoomButton.disabled = false;
   }
@@ -382,6 +390,12 @@ function applyServerState(serverState, initial = false) {
   if (Number.isFinite(serverState.onlineCount)) state.onlineCount = serverState.onlineCount;
   if (serverState.mode) state.mode = serverState.mode;
   renderPeople(serverState.devices || []);
+
+  // 火要換人了：讓儀式先把舊的字收走，新的名字等儀式走完才揭曉
+  const coming = serverState.lastTransfer;
+  if (!initial && coming && coming.id !== state.lastTransferId && (coming.toId === state.deviceId || (coming.fromId === state.deviceId && coming.kind))) {
+    window.dispatchEvent(new CustomEvent('firepass:before-transfer'));
+  }
 
   const current = serverState.current;
   if (current) {
@@ -670,7 +684,6 @@ function renderFlame(flame, celebrate = false) {
   elements.flameSigil.textContent = meta.sigil;
   elements.resetFlameButton.disabled = false;
   elements.tempoLabel.textContent = flame.tempo ? `${flame.tempo} BPM` : '-- BPM';
-  elements.ignitionText.innerHTML = '燃燒中';
 
   if (Array.isArray(flame.rhythm) && flame.rhythm.length) {
     elements.rhythmDots.innerHTML = '';

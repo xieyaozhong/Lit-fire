@@ -251,6 +251,8 @@
     const flame = event.detail?.flame || null;
     svg.style.setProperty('--mark-rgb', flame ? 'var(--fire-rgb)' : '');
     if (flame) engrave(flame);
+    burning = flame;
+    showAge();
     showLineage(flame);
   });
 
@@ -271,6 +273,22 @@
       showLineage(null);
     }
   }).observe(button, { attributes: true, attributeFilter: ['class'] });
+
+  // ---------- 燒了多久 ----------
+  const ageNode = document.getElementById('flameAge');
+  let burning = null;
+  /** 一分鐘以上才說；太新的火回傳空字串。 */
+  function age(flame) {
+    const minutes = Math.floor((Date.now() - Number(flame?.bornAt || Date.now())) / 60000);
+    if (!(minutes >= 1)) return '';
+    if (minutes < 60) return `燒了 ${minutes} 分鐘`;
+    if (minutes < 1440) return `燒了 ${Math.floor(minutes / 60)} 小時`;
+    return `燒了 ${Math.floor(minutes / 1440)} 天`;
+  }
+  function showAge() {
+    if (ageNode) ageNode.textContent = burning ? age(burning) || '剛點著' : '';
+  }
+  window.setInterval(showAge, 20000);
 
   // ---------- 這把火走過的路 ----------
   const strong = (value) => {
@@ -303,6 +321,6 @@
     return `<svg viewBox="0 0 100 100" class="seal" aria-hidden="true"><circle cx="50" cy="50" r="41" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="5"/>${list.map((angle) => `<path d="M50 1L54 9L50 17L46 9Z" fill="currentColor" transform="rotate(${angle.toFixed(1)} 50 50)"/>`).join('')}</svg>`;
   }
 
-  window.firePassRing = { engrave, seal, get marks() { return marksNode.children.length; } };
+  window.firePassRing = { engrave, seal, age: (flame) => { const text = age(flame); return text ? `，已經${text}` : ''; }, get marks() { return marksNode.children.length; } };
   if (text && live()) text.hidden = false;
 })();

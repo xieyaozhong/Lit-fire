@@ -81,23 +81,54 @@
   const caption = document.createElement('div');
   caption.className = 'rite-caption';
   caption.setAttribute('aria-hidden', 'true'); // 同樣的內容會由傳火狀態朗讀
-  caption.innerHTML = '<strong></strong><span></span><small></small>';
+  caption.innerHTML = '<strong></strong><span></span><small></small><ol class="rite-path"></ol>';
   document.body.appendChild(caption);
   let captionTimer = 0;
   let captionAt = 0;
-  function say(title, detail, note, hold = 3400) {
+  let mine = null; // 現在手上的火
+  window.addEventListener('firepass:flame', (event) => { mine = event.detail?.flame || null; });
+
+  const FLAME_MARK = '<svg class="i" aria-hidden="true"><use href="#i-flame"></use></svg>';
+  /** 一條火路：每一雙手依序亮起來，最後停在現在拿著火的人。meet 是兩把火（兩雙手）往中間會合。 */
+  function drawPath(names, meet = false) {
+    const path = caption.lastElementChild;
+    path.replaceChildren();
+    path.classList.toggle('meet', meet);
+    if (names.length < 2) return 0;
+    const list = meet ? [names[0], '', names[1]] : names.length > 5 ? ['…', ...names.slice(-4)] : names;
+    list.forEach((name, i) => {
+      const node = document.createElement('li');
+      const order = meet ? [0, 1, 0][i] : i;
+      node.style.setProperty('--i', order);
+      const dot = document.createElement('i');
+      if (i === (meet ? 1 : list.length - 1)) dot.innerHTML = FLAME_MARK;
+      const label = document.createElement('b');
+      label.textContent = name;
+      node.append(dot, label);
+      path.append(node);
+      if (name && !reduceMotion) later(() => caption.classList.contains('show') && cue('hand', { step: i }), 760 + order * 240);
+    });
+    return list.length;
+  }
+
+  function say(title, detail, note, hold = 3400, { path = [], meet = false } = {}) {
     const [strong, span, small] = caption.children;
+    const hands = drawPath(path, meet);
     strong.textContent = title;
     span.textContent = detail || '';
     small.textContent = note || '';
+    caption.toggleAttribute('data-long', title.length > 10);
     caption.classList.remove('show');
     caption.style.setProperty('--below', document.body.classList.contains('immersive') ? '66vh' : `${Math.round(button.getBoundingClientRect().bottom + 2)}px`);
+    const line = caption.lastElementChild;
+    line.hidden = false;
+    line.hidden = hands > 0 && line.getBoundingClientRect().bottom > window.innerHeight - 10; // 螢幕太矮就只留文字
     void caption.offsetWidth;
     caption.classList.add('show');
     document.body.classList.add('passing');
     captionAt = performance.now();
     window.clearTimeout(captionTimer);
-    captionTimer = later(hush, hold);
+    captionTimer = later(hush, hold + Math.max(0, hands - 2) * 260);
   }
   function hush() {
     if (!caption.classList.contains('show')) return;
@@ -121,15 +152,18 @@
   const SCENES = {
     sent: {
       event: 'leave', stream: 'out', bloomAt: 60, bloom: 0.5,
-      text: (t) => [`傳給 ${t.toName}`, `「${t.flameName}」也在你手上繼續燒著`, t.passes ? `${t.toName} 是第 ${t.passes + 1} 雙手` : '']
+      text: (t) => [`傳給 ${t.toName}`, `「${t.flameName}」也在你手上繼續燒著`, t.passes ? `${t.toName} 是第 ${t.passes + 1} 雙手` : ''],
+      path: (t) => [...(mine?.lineage || []), '你', t.toName]
     },
     received: {
       event: 'arrive', stream: 'in', bloomAt: 560, bloom: 0.95, name: 0.75,
-      text: (t) => [`接到 ${t.fromName} 的火`, `「${t.flameName}」`, t.passes ? `你是第 ${t.passes + 1} 雙手` : '']
+      text: (t) => [`接到 ${t.fromName} 的火`, `「${t.flameName}」${window.firePassRing?.age(mine) || ''}`, t.passes ? `你是第 ${t.passes + 1} 雙手` : ''],
+      path: (t) => [...(mine?.lineage?.length ? mine.lineage : [t.fromName]), '你']
     },
     fusion: {
       event: 'fuse', bloomAt: 800, bloom: 1, name: 1.1,
-      text: (t, me) => ['兩把火交融', `你和 ${me === t.fromId ? t.toName : t.fromName} 的火${t.replaced ? `換掉「${t.replaced}」，` : ''}成了同一把`, '']
+      text: (t, me) => ['兩把火交融', `你和 ${me === t.fromId ? t.toName : t.fromName} 的火${t.replaced ? `換掉「${t.replaced}」，` : ''}成了同一把`, ''],
+      path: (t, me) => ['你', me === t.fromId ? t.toName : t.fromName], meet: true
     },
     split: {
       event: 'ignite', bloomAt: 80, bloom: 0.7, name: 0.4,
@@ -137,9 +171,25 @@
     },
     kindle: {
       event: 'ignite', bloomAt: 60, bloom: 1, name: 0.4,
-      text: (t, me) => ['一起擦出了火', `你和 ${me === t.fromId ? t.toName : t.fromName}，兩雙手，同一把「${t.flameName}」`, '']
+      text: (t, me) => ['一起擦出了火', `你和 ${me === t.fromId ? t.toName : t.fromName}，兩雙手，同一把「${t.flameName}」`, ''],
+      path: (t, me) => ['你', me === t.fromId ? t.toName : t.fromName], meet: true
     }
   };
+  // 舊的字留一份殘影淡出，本尊先藏起來換字；不然新名字會搶在儀式前面閃一下
+  window.addEventListener('firepass:before-transfer', () => {
+    if (reduceMotion || card.classList.contains('swapping')) return;
+    const ghost = card.cloneNode(true); // 排在本尊後面，getElementById 找到的仍是本尊
+    ghost.classList.add('leaving');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.inert = true;
+    ghost.style.cssText += `;top:${card.offsetTop}px;left:${card.offsetLeft}px;width:${card.offsetWidth}px`;
+    card.after(ghost);
+    card.classList.add('swapping');
+    later(() => {
+      ghost.remove();
+      card.classList.remove('swapping');
+    }, 900); // 這時整頁已經暗下來
+  });
   window.addEventListener('firepass:transfer', (event) => {
     const { direction, transfer } = event.detail || {};
     const scene = SCENES[direction];
@@ -155,10 +205,12 @@
       if (scene.stream) atmosphere?.stream(scene.stream);
       later(() => atmosphere?.bloom(scene.bloom), scene.bloomAt);
     }, wait);
-    const [title, detail, note] = scene.text(transfer, window.firePassMe?.() || '');
+    const me = window.firePassMe?.() || '';
+    const [title, detail, note] = scene.text(transfer, me);
+    const path = (scene.path?.(transfer, me) || []).filter(Boolean);
     const type = typeOf(transfer);
     const fresh = direction !== 'sent' && codex()?.isNew(type);
-    later(() => say(title, detail, [note, fresh ? '新火入譜' : ''].filter(Boolean).join('　'), fresh ? 4200 : 3400), wait + (scene.name ? 420 : 120));
+    later(() => say(title, detail, [note, fresh ? '新火入譜' : ''].filter(Boolean).join('　'), fresh ? 4200 : 3400, { path, meet: scene.meet }), wait + (scene.name ? 420 : 120));
     if (fresh) later(() => cue('seal'), wait + 1700);
     if (scene.name) {
       // 名字等字幕退場之後，在原本的位置再冷一次
