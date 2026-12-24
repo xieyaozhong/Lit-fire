@@ -107,9 +107,9 @@ npm start
 ## App 圖示
 
 - **融合火循環**：融合火會用 6 秒一個循環，慢慢漸變成逆反版本（火心與外焰顏色對調）再變回來；分頁圖示也同步循環。
-- **換圖示按鈕**：右上角「換圖示」預覽並套用**目前火焰**的圖示。顏色和畫面上看到的火完全一致：變體濾鏡（例如「異界」翻轉色相）與融合火的顏色都會算進去。目前圖示也透過 cookie 讓 `manifest.webmanifest` 直接回傳。
+- **換圖示按鈕**：右上角的小圖就是你現在的火，點開可以預覽並套用。圖示是那種火在鐵環裡的照片：心願火是一顆燃燒的心、鳳翼火是一隻鳳；變體用和畫面一樣的濾鏡換顏色（例如「異界」翻轉色相），融合火是兩把火各佔半個環。目前圖示也透過 cookie 讓 `manifest.webmanifest` 直接回傳。
 - **一鍵換圖示**：已安裝在 Android（Chrome）的 App，在「換圖示」按「一鍵換成這個圖示」：App 會重新整理（火焰保留），新的圖示交給 Chrome，由 Chrome 換上（可能先請使用者確認；通常在關閉 App 後生效，部分手機要充電並連上 Wi-Fi）。還沒安裝時則是「一鍵安裝」。iPhone 不允許網頁更換已安裝的圖示，只能移除後重新加入主畫面。
-- **安裝圖示就是你的火**：先點出火焰再「加入主畫面」／安裝，主畫面圖示會是那把火的顏色（由伺服器即時繪製 PNG：`/flame-icon.png?c=顏色&s=尺寸`，以及動態 `manifest.webmanifest?c=顏色`）。
+- **安裝圖示就是你的火**：先點出火焰再「加入主畫面」／安裝，主畫面圖示就是那把火。由伺服器即時做出 PNG：`/flame-icon.png?c=顏色_種類_濾鏡&s=尺寸`（例如 `c=fff2f8-ffadd2-ff5ca8-9b245f_heart_h185s1.15`，融合火寫 `ember~azure`），以及動態 `manifest.webmanifest?c=…`。照片在 `flame-pictures.bin`，火焰的樣子改了之後用 `tools/make-icons.mjs` 重拍。
 - **會動的分頁圖示**：瀏覽器分頁圖示是一簇跳動的火，顏色跟著目前的火焰改變。
 - **App 角標**：支援的裝置上，持有火焰時 App 圖示會顯示角標（數字為傳出去的次數）。
 - 手機主畫面圖示在安裝後由系統固定，網頁無法再即時更換或做成動畫。
@@ -127,11 +127,13 @@ npm start
 ```text
 Lit-fire/
 ├─ server.js                 # 配對、傳火、融合、即時 manifest（沒有第三方套件）
-├─ flame-icon.js             # 伺服器端繪製火焰 PNG 圖示（背景執行緒）
+├─ flame-icon.js             # 主畫面圖示：從照片做出目前那把火的 PNG（背景執行緒）
+├─ flame-pictures.bin        # 二十一種火在鐵環裡的照片
 ├─ tools/
 │  ├─ make-ring.py           # 算出鐵環與打光（ring-iron.webp、ring-light.webp、grain.png）
 │  ├─ make-font.py           # 標題用的襯線字，只收用得到的字（fire-serif.woff2）
-│  └─ make-codex.mjs         # 用火焰引擎拍下二十一種火（codex-fires.webp）
+│  ├─ make-codex.mjs         # 用火焰引擎拍下二十一種火（codex-fires.webp）
+│  └─ make-icons.mjs         # 用火焰引擎拍下圖示用的照片（flame-pictures.bin）
 └─ public/
    ├─ index.html、styles.css # 版面與全部樣式（各模組不再自己插樣式）
    ├─ app.js                 # 連線、點火、傳火、自動更新

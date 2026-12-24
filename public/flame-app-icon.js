@@ -2,7 +2,7 @@
 
 // 火焰 App 圖示：圖示永遠就是「目前的火焰」。
 // 1. 「換圖示」按鈕：預覽目前火焰的圖示，並說明如何套用到主畫面（也可下載圖示）。
-// 2. 顏色與畫面上看到的火完全一致：變體（例如「異界」會把顏色翻轉）與融合火的顏色都會算進去。
+// 2. 圖示是那種火在火環裡的照片（伺服器的 flame-icon.js），顏色與畫面完全一致：變體用同一組濾鏡，融合火是兩把火各佔半個環。
 // 3. 安裝圖示：套用到 iPhone「加入主畫面」與 Android 安裝用的圖示。
 //    （主畫面圖示在安裝後由系統固定，網頁無法直接替換；換圖示需要重新加入主畫面。）
 // 4. 分頁圖示：瀏覽器分頁上的小圖示是一簇會跳動的火。
@@ -76,6 +76,8 @@
   let flameColors = null; // 伺服器上的火焰顏色
   let isFusion = false; // 融合火：分頁圖示也會在正／逆反之間循環
   let shownColors = null; // 套用畫面濾鏡後、實際看到的顏色
+  let shownTypes = []; // 是哪一種火（融合火有兩種）
+  let shownFilter = ''; // 變體的濾鏡，寫成 h185s1.15b1.05
   let appliedKey = '';
   let recolorTimers = [];
   // 舊版「固定選擇某種火焰」的設定不再使用。
@@ -99,8 +101,21 @@
     return list.map((color) => color.slice(1)).join('-');
   }
 
-  function iconUrl(colors, size) {
-    return `/flame-icon.png?c=${colorsKey(colors)}&s=${size}`;
+  /** 圖示的代號：顏色_火的種類_濾鏡。伺服器照著挑照片、換成畫面上的顏色。 */
+  function lookKey() {
+    const key = colorsKey(effectiveColors());
+    if (!shownColors || !shownTypes.length) return key;
+    return `${key}_${shownTypes.join('~')}${shownFilter ? `_${shownFilter}` : ''}`;
+  }
+
+  function typesOf(flame) {
+    const materials = flame?.fusion?.materials;
+    const list = Array.isArray(materials) && materials.length === 2 ? materials.map((item) => item?.type) : [flame?.type];
+    return [...new Set(list.filter((type) => /^[a-z-]{2,20}$/.test(String(type))))];
+  }
+
+  function iconUrl(size) {
+    return `/flame-icon.png?c=${lookKey()}&s=${size}&v=2`;
   }
 
   // ---------- 讓圖示顏色和畫面上的火一致 ----------
@@ -177,14 +192,28 @@
     return `#${rgb.map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('')}`;
   }
 
+  /** 濾鏡寫成一小段字，放進圖示網址。 */
+  function packFilterChain(chain) {
+    const short = (value) => String(Number(value.toFixed(2)));
+    return chain.map(([name, value]) => {
+      if (name === 'hue-rotate') return `h${((Math.round(parseAngle(value)) % 360) + 360) % 360}`;
+      if (name === 'saturate') return `s${short(Math.min(3, Math.max(0, parseAmount(value))))}`;
+      return `b${short(Math.min(1.3, Math.max(0.85, parseAmount(value))))}`;
+    }).join('');
+  }
+
   // 讓其他模組（例如全頁的火光）也用和畫面一致的顏色
   window.firePassColorMath = { readFilterChain, applyFilterChain };
 
   function recolor() {
     if (!flameColors) {
       shownColors = null;
+      shownTypes = [];
+      shownFilter = '';
     } else {
       const chain = readFilterChain();
+      shownTypes = typesOf(lastFlame);
+      shownFilter = packFilterChain(chain);
       shownColors = chain.length ? flameColors.map((color) => applyFilterChain(color, chain)) : flameColors.slice();
     }
     applyInstallIcons();
@@ -212,9 +241,8 @@
   function applyInstallIcons() {
     clearTimeout(installTimer);
     installTimer = window.setTimeout(() => {
-      const colors = effectiveColors();
-      const key = colorsKey(colors);
-      appleIconLink.href = iconUrl(colors, 180);
+      const key = lookKey();
+      appleIconLink.href = iconUrl(180);
       // cookie 讓伺服器的 /manifest.webmanifest 在下次開啟時就直接回傳選好的圖示。
       document.cookie = `${COOKIE_NAME}=${key}; Max-Age=31536000; Path=/; SameSite=Lax`;
       if (manifestLink) {
@@ -365,14 +393,14 @@
 
   function updatePickerButton() {
     const img = pickerButton.querySelector('img');
-    const url = iconUrl(effectiveColors(), 96);
+    const url = iconUrl(96);
     if (img.getAttribute('src') !== url) img.src = url;
   }
 
   const canAutoUpdate = !isIos; // Android／電腦的 Chrome 會依 manifest 更新已安裝 App 的圖示
 
   function currentKey() {
-    return colorsKey(effectiveColors());
+    return lookKey();
   }
 
   function applyInstructions() {
@@ -395,8 +423,7 @@
   }
 
   function refreshDialog() {
-    const colors = effectiveColors();
-    previewImage.src = iconUrl(colors, 256);
+    previewImage.src = iconUrl(256);
     previewName.textContent = effectiveName();
     installButton.hidden = true;
     applyButton.hidden = true;
@@ -409,7 +436,7 @@
       installButton.hidden = !installable || isStandalone;
       applyButton.hidden = !(canAutoUpdate && isStandalone && !installable) || currentKey() === loadedKey;
     }
-    downloadLink.href = iconUrl(colors, 512);
+    downloadLink.href = iconUrl(512);
   }
 
   /** 一鍵套用：存好圖示與目前的火，重新整理讓 Chrome 讀到新的 manifest 圖示。 */
@@ -454,9 +481,10 @@
 
   // ---------- 與遊戲同步 ----------
   function applyFlame(flame) {
+    const typesBefore = typesOf(lastFlame).join();
     lastFlame = flame && typeof flame === 'object' ? flame : null;
     const next = normalizeColors(flame?.colors);
-    const changed = colorsKey(next || []) !== colorsKey(flameColors || []);
+    const changed = colorsKey(next || []) !== colorsKey(flameColors || []) || typesOf(lastFlame).join() !== typesBefore;
     flameColors = next;
     isFusion = Boolean(next && Array.isArray(flame?.fusion?.parts) && flame.fusion.parts.length >= 2);
     if (changed) {

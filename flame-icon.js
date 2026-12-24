@@ -1,16 +1,21 @@
 'use strict';
 
-// 以純 Node.js（內建 zlib）繪製火焰 PNG 圖示，不需要任何第三方套件。
-// 用於 PWA 安裝圖示（iPhone apple-touch-icon、Android manifest icons），
-// 讓「加入主畫面」時的 App 圖示就是使用者目前那一把火的顏色。
+// 主畫面圖示：用純 Node.js（內建 zlib）做出 PNG，不需要任何第三方套件。
+//
+// flame-pictures.bin 是二十一種火在火環裡的照片（tools/make-icons.mjs 用網站自己的火焰引擎拍的）。
+// 圖示就是「目前那把火」的照片：變體用和畫面一樣的濾鏡換顏色，融合火是兩把火各佔半個環。
+// 用於 PWA 安裝圖示（iPhone apple-touch-icon、Android manifest icons）與「換圖示」。
 
+const fs = require('fs');
+const path = require('path');
 const zlib = require('zlib');
 const { Worker, isMainThread, parentPort } = require('worker_threads');
 
 const DEFAULT_COLORS = ['#fff0a8', '#ff9f43', '#ff4d2e', '#7e1f2b'];
 const ALLOWED_SIZES = new Set([32, 48, 96, 144, 180, 192, 256, 512]);
+const PICTURES = path.join(__dirname, 'flame-pictures.bin');
 const cache = new Map();
-const CACHE_LIMIT = 240;
+const CACHE_LIMIT = 160;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -37,22 +42,46 @@ function chunk(type, data) {
   return Buffer.concat([length, typeAndData, crc]);
 }
 
-function encodePng(width, height, rgb, compressed) {
-  let idat = compressed;
-  if (!idat) {
-    const raw = Buffer.alloc((width * 3 + 1) * height);
-    for (let y = 0; y < height; y += 1) rgb.copy(raw, y * (width * 3 + 1) + 1, y * width * 3, (y + 1) * width * 3);
-    idat = zlib.deflateSync(raw, { level: 9 });
+/** 每一列選一種「和鄰居的差」來記，照片壓起來小得多。 */
+function filterRows(rgb, size) {
+  const row = size * 3;
+  const out = Buffer.alloc((row + 1) * size);
+  const tries = Array.from({ length: 4 }, () => Buffer.alloc(row));
+  for (let y = 0; y < size; y += 1) {
+    const at = y * row;
+    const sums = [0, 0, 0, 0];
+    for (let i = 0; i < row; i += 1) {
+      const value = rgb[at + i];
+      const left = i >= 3 ? rgb[at + i - 3] : 0;
+      const up = y ? rgb[at + i - row] : 0;
+      const corner = y && i >= 3 ? rgb[at + i - row - 3] : 0;
+      const p = left + up - corner;
+      const [pa, pb, pc] = [Math.abs(p - left), Math.abs(p - up), Math.abs(p - corner)];
+      const paeth = pa <= pb && pa <= pc ? left : pb <= pc ? up : corner;
+      const values = [value - left, value - up, value - ((left + up) >> 1), value - paeth];
+      for (let k = 0; k < 4; k += 1) {
+        const byte = values[k] & 255;
+        tries[k][i] = byte;
+        sums[k] += byte < 128 ? byte : 256 - byte;
+      }
+    }
+    const best = sums.indexOf(Math.min(...sums));
+    out[y * (row + 1)] = best + 1;
+    tries[best].copy(out, y * (row + 1) + 1);
   }
+  return out;
+}
+
+function encodePng(size, compressed) {
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
   header[8] = 8; // bit depth
   header[9] = 2; // RGB
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
-    chunk('IDAT', idat),
+    chunk('IDAT', compressed),
     chunk('IEND', Buffer.alloc(0))
   ]);
 }
@@ -62,120 +91,152 @@ function hexToRgb(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function mix(a, b, t) {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+// ---------- 照片 ----------
+let album = null;
+function openAlbum() {
+  if (album) return album;
+  const file = fs.readFileSync(PICTURES);
+  const length = file.readUInt32LE(0);
+  const { size, ring, items } = JSON.parse(file.subarray(4, 4 + length).toString('utf8'));
+  album = { size, ring, items, body: file.subarray(4 + length), open: new Map() };
+  return album;
 }
 
-function smoothstep(edge0, edge1, x) {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
+/** 一種火的照片（RGB）。最近用過的八張留在記憶體裡。 */
+function picture(type) {
+  const { size, items, body, open } = openAlbum();
+  const [offset, length] = items[type];
+  let rgb = open.get(type);
+  if (!rgb) {
+    rgb = zlib.inflateRawSync(body.subarray(offset, offset + length));
+    const row = size * 3;
+    for (let i = 0; i < rgb.length; i += 1) {
+      const left = i % row >= 3 ? rgb[i - 3] : 0;
+      const up = i >= row ? rgb[i - row] : 0;
+      rgb[i] = (rgb[i] + ((left + up) >> 1)) & 255;
+    }
+  }
+  open.delete(type);
+  open.set(type, rgb);
+  if (open.size > 8) open.delete(open.keys().next().value);
+  return rgb;
 }
 
-/** 火焰半寬：上半部是尖細的火舌，下半部是圓潤的焰底。u = 0 為火尖、u = 1 為焰底。 */
-function flameHalfWidth(u, maxWidth) {
-  const belly = 0.68;
-  if (u <= 0 || u >= 1) return 0;
-  if (u <= belly) return maxWidth * Math.sin((Math.PI / 2) * (u / belly)) ** 1.55;
-  const v = (u - belly) / (1 - belly);
-  return maxWidth * Math.sqrt(Math.max(0, 1 - v * v));
+/** 融合火：左右各一把火，中間一道彎彎的交界互相滲過去。 */
+function blendPictures(a, b, size) {
+  const out = Buffer.alloc(a.length);
+  for (let y = 0; y < size; y += 1) {
+    const edge = 0.5 + 0.035 * Math.sin((y / size) * 9 + 1.2);
+    for (let x = 0; x < size; x += 1) {
+      const t = Math.min(1, Math.max(0, (x / size - edge) / 0.16 + 0.5));
+      const k = t * t * (3 - 2 * t);
+      const at = (y * size + x) * 3;
+      for (let c = 0; c < 3; c += 1) out[at + c] = a[at + c] + (b[at + c] - a[at + c]) * k;
+    }
+  }
+  return out;
 }
 
-/**
- * 回傳 3 × size × size 的 RGB 緩衝區。
- * 背景填滿整個方形（Android maskable 與 iPhone 圓角都安全），火焰位於中央安全區內。
- */
-function renderFlameRgb(colors, size) {
-  const [c0, c1, c2, c3] = colors.map(hexToRgb);
-  const white = [255, 255, 255];
-  // 炭黑的底，和 App 裡一樣有一個鐵環圍著火
-  const bgCenter = mix([30, 24, 25], c3, 0.24);
-  const bgEdge = [8, 6, 7];
-  const RING_INNER = 0.33;
-  const RING_WIDTH = 0.072;
+/** 縮放用的權重：Mitchell 曲線，縮小時連同鄰近的點一起平均，不會有鋸齒。 */
+function weights(from, to, start, span) {
+  const scale = span / to;
+  const reach = 2 * Math.max(1, scale);
+  const curve = (x) => {
+    const v = Math.abs(x);
+    if (v < 1) return (7 * v ** 3 - 12 * v ** 2 + 16 / 3) / 6;
+    if (v < 2) return ((-7 / 3) * v ** 3 + 12 * v ** 2 - 20 * v + 32 / 3) / 6;
+    return 0;
+  };
+  return Array.from({ length: to }, (_, i) => {
+    const center = start + (i + 0.5) * scale - 0.5;
+    const first = Math.ceil(center - reach);
+    const list = [];
+    let sum = 0;
+    for (let j = first; j <= center + reach; j += 1) {
+      const w = curve((j - center) / Math.max(1, scale));
+      if (!w) continue;
+      list.push([Math.min(from - 1, Math.max(0, j)) * 3, w]);
+      sum += w;
+    }
+    return list.map(([at, w]) => [at, w / sum]);
+  });
+}
 
-  const layers = [
-    { top: 0.15, bottom: 0.82, width: 0.245, lean: 0.055, phase: 0.0, base: c3, tip: c2, alpha: 0.95 },
-    { top: 0.27, bottom: 0.81, width: 0.19, lean: -0.045, phase: 1.7, base: c2, tip: c1, alpha: 0.96 },
-    { top: 0.4, bottom: 0.795, width: 0.128, lean: 0.035, phase: 3.1, base: c1, tip: c0, alpha: 0.97 },
-    { top: 0.54, bottom: 0.78, width: 0.07, lean: -0.02, phase: 4.4, base: c0, tip: mix(c0, white, 0.6), alpha: 0.98 }
-  ];
-  const sparks = [
-    { x: 0.69, y: 0.27, r: 0.017 },
-    { x: 0.31, y: 0.36, r: 0.012 },
-    { x: 0.61, y: 0.13, r: 0.01 }
-  ];
-
-  const samples = size >= 256 ? 2 : 3;
-  const n = samples * samples;
-  const out = Buffer.alloc(size * size * 3);
-  const sparkColor = mix(c0, white, 0.4);
-  const rowGeometry = layers.map(() => ({ inside: false, center: 0, half: 0, shade: null }));
-
-  const acc = new Float64Array(size * 3);
-  for (let py = 0; py < size; py += 1) {
-    acc.fill(0);
-    for (let sy = 0; sy < samples; sy += 1) {
-      const y = (py + (sy + 0.5) / samples) / size;
-      // 每一列只需計算一次火焰的中心、寬度與顏色。
-      layers.forEach((layer, index) => {
-        const geometry = rowGeometry[index];
-        const u = (y - layer.top) / (layer.bottom - layer.top);
-        geometry.inside = u > 0 && u < 1;
-        if (!geometry.inside) return;
-        geometry.center = 0.5 + layer.lean * Math.sin(u * Math.PI * 1.35 + layer.phase) * (1 - u) ** 1.2;
-        geometry.half = flameHalfWidth(u, layer.width);
-        geometry.shade = mix(layer.base, layer.tip, smoothstep(0.15, 1, 1 - u));
-      });
-      const dyBg = (y - 0.4) * 1.05;
-      const dyGlow = (y - 0.58) * 0.92;
-      const dyRing = y - 0.5;
-
-      for (let px = 0; px < size; px += 1) {
-        for (let sx = 0; sx < samples; sx += 1) {
-          const x = (px + (sx + 0.5) / samples) / size;
-          const dx = x - 0.5;
-
-          // 背景：炭黑，中央帶一點火的顏色。
-          let color = mix(bgCenter, bgEdge, smoothstep(0, 0.78, Math.sqrt(dx * dx + dyBg * dyBg)));
-
-          // 火焰周圍的光暈。
-          const glow = (1 - smoothstep(0, 0.42, Math.sqrt(dx * dx + dyGlow * dyGlow))) ** 2 * 0.55;
-          if (glow > 0) color = mix(color, c1, glow);
-
-          // 鐵環：兩側捲起的邊、中間一道溝；左上是月光，內緣與下方被火照亮。
-          const ringRadius = Math.sqrt(dx * dx + dyRing * dyRing);
-          const across = (ringRadius - RING_INNER) / RING_WIDTH;
-          if (across > 0 && across < 1) {
-            const facing = (dx * -0.5 + dyRing * -0.86) / ringRadius; // 1＝朝左上
-            const slope = across < 0.26 ? Math.cos((across / 0.26) * Math.PI) : across > 0.7 ? Math.cos(((across - 0.7) / 0.3) * Math.PI) : 0;
-            const groove = Math.abs(across - 0.48) < 0.07 ? 0.5 : 1;
-            const cold = (34 + 46 * Math.max(0, -slope * facing) ** 1.5 + 10 * (1 - across)) * groove;
-            const warm = (0.62 * (1 - smoothstep(0, 0.3, across)) + 0.34 * Math.max(0, slope) * (across > 0.5 ? 1 : 0) + 0.12) * (0.62 + 0.38 * (dyRing / ringRadius)) * groove;
-            color = mix([cold * 1.02, cold * 0.96, cold], c1, warm);
-          } else if (across >= 1 && across < 1.5) {
-            color = mix(color, bgEdge, 0.6 * (1.5 - across) * 2); // 環的影子
-          }
-
-          for (let index = 0; index < layers.length; index += 1) {
-            const geometry = rowGeometry[index];
-            if (geometry.inside && Math.abs(x - geometry.center) < geometry.half) {
-              color = mix(color, geometry.shade, layers[index].alpha);
-            }
-          }
-
-          for (const spark of sparks) {
-            const d = Math.hypot(x - spark.x, y - spark.y);
-            if (d < spark.r) color = mix(color, sparkColor, 0.9 * (1 - d / spark.r));
-          }
-
-          acc[px * 3] += color[0];
-          acc[px * 3 + 1] += color[1];
-          acc[px * 3 + 2] += color[2];
-        }
+function resize(rgb, from, to, crop) {
+  const table = weights(from, to, (from - crop) / 2, crop);
+  const wide = new Float32Array(from * to * 3);
+  for (let y = 0; y < from; y += 1) {
+    const row = y * from * 3;
+    for (let x = 0; x < to; x += 1) {
+      const at = (y * to + x) * 3;
+      for (const [j, w] of table[x]) {
+        wide[at] += rgb[row + j] * w;
+        wide[at + 1] += rgb[row + j + 1] * w;
+        wide[at + 2] += rgb[row + j + 2] * w;
       }
     }
-    const rowStart = py * size * 3;
-    for (let i = 0; i < size * 3; i += 1) out[rowStart + i] = Math.round(acc[i] / n);
+  }
+  const out = new Float32Array(to * to * 3);
+  for (let y = 0; y < to; y += 1) {
+    for (const [j, w] of table[y]) {
+      const row = j * to;
+      const at = y * to * 3;
+      for (let i = 0; i < to * 3; i += 1) out[at + i] += wide[row + i] * w;
+    }
+  }
+  return out;
+}
+
+// ---------- 顏色 ----------
+// CSS 濾鏡（hue-rotate / saturate / brightness）的色彩矩陣，與瀏覽器的計算方式相同。
+function matrixOf([name, value]) {
+  if (name === 'b') return [value, 0, 0, 0, value, 0, 0, 0, value];
+  const [c, s] = name === 'h' ? [Math.cos((value * Math.PI) / 180), Math.sin((value * Math.PI) / 180)] : [value, 0];
+  return [
+    0.213 + c * 0.787 - s * 0.213, 0.715 - c * 0.715 - s * 0.715, 0.072 - c * 0.072 + s * 0.928,
+    0.213 - c * 0.213 + s * 0.143, 0.715 + c * 0.285 + s * 0.14, 0.072 - c * 0.072 - s * 0.283,
+    0.213 - c * 0.213 - s * 0.787, 0.715 - c * 0.715 + s * 0.715, 0.072 + c * 0.928 + s * 0.072
+  ];
+}
+
+function hsl([r, g, b]) {
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const d = max - min;
+  const hue = !d ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [hue * 60, max ? d / max : 0];
+}
+
+/** 只知道顏色、不知道是哪一種火（舊的圖示網址）：顏色一樣的就是那種火，否則把恆星火轉成那個顏色。 */
+function guessLook(colors) {
+  const { items } = openAlbum();
+  const key = colorsKey(colors);
+  const same = Object.keys(items).find((type) => items[type][2] === key);
+  if (same) return { types: [same], filter: [] };
+  const [h0, s0] = hsl(hexToRgb(DEFAULT_COLORS[1]));
+  const [h1, s1] = hsl(hexToRgb(colors[1]));
+  return { types: ['ember'], filter: [['h', h1 - h0], ['s', Math.min(1.5, Math.max(0.2, s1 / s0))]] };
+}
+
+/** 回傳 size × size × 3 的 RGB。maskable 是 Android 會自己裁形狀的圖示，四周要留多一點。 */
+function renderIcon({ colors, types, filter }, size, maskable) {
+  const { size: from, ring, items } = openAlbum();
+  const known = types.filter((type) => items[type]);
+  const look = known.length ? { types: known, filter } : guessLook(colors);
+  const [a, b] = look.types;
+  const source = b && b !== a ? blendPictures(picture(a), picture(b), from) : picture(a);
+  // 火環佔九成；小縮圖裁到環裡面，火才看得清楚
+  const crop = maskable ? from : size <= 96 ? from * ring * 0.86 : (from * ring) / 0.9;
+  const pixels = resize(source, from, size, crop);
+  const out = Buffer.alloc(size * size * 3);
+  const steps = look.filter.map(matrixOf);
+  const clamp = (value) => (value < 0 ? 0 : value > 255 ? 255 : value);
+  for (let i = 0; i < pixels.length; i += 3) {
+    let [r, g, bl] = [clamp(pixels[i]), clamp(pixels[i + 1]), clamp(pixels[i + 2])];
+    // 瀏覽器在每一個濾鏡步驟後都會把顏色限制在 0–255，這裡照做才會一致
+    for (const m of steps) [r, g, bl] = [clamp(m[0] * r + m[1] * g + m[2] * bl), clamp(m[3] * r + m[4] * g + m[5] * bl), clamp(m[6] * r + m[7] * g + m[8] * bl)];
+    out[i] = Math.round(r);
+    out[i + 1] = Math.round(g);
+    out[i + 2] = Math.round(bl);
   }
   return out;
 }
@@ -191,6 +252,23 @@ function parseColors(value) {
   if (parts.length < 2) return DEFAULT_COLORS.slice();
   while (parts.length < 4) parts.push(parts[parts.length - 1]);
   return parts;
+}
+
+/**
+ * 一把火的樣子寫成一段字：顏色_火的種類_濾鏡，例如 fff2f8-ffadd2-ff5ca8-9b245f_heart_h185s1.15b1.05。
+ * 融合火寫兩種：…_ember~azure。只有顏色的是舊網址，或還沒有火。
+ */
+function parseLook(value) {
+  const [colors, types = '', filter = ''] = String(value || '').split('_');
+  return {
+    colors: parseColors(colors),
+    types: types.split('~').filter((type) => /^[a-z-]{2,20}$/.test(type)).slice(0, 2),
+    filter: [...filter.matchAll(/([hsb])(-?\d{1,4}(?:\.\d{1,3})?)/g)].slice(0, 6).map(([, name, number]) => [name, name === 'h' ? Number(number) % 360 : Math.min(3, Math.max(0, Number(number)))])
+  };
+}
+
+function lookKey({ colors, types, filter }) {
+  return colorsKey(colors) + (types.length ? `_${types.join('~')}` : '') + (types.length && filter.length ? `_${filter.map(([name, number]) => name + number).join('')}` : '');
 }
 
 function parseSize(value) {
@@ -225,11 +303,11 @@ function getWorker() {
   return worker;
 }
 
-function renderInWorker(colors, size) {
+function renderInWorker(look, size, maskable) {
   return new Promise((resolve, reject) => {
     const id = nextJob++;
     jobs.set(id, { resolve, reject });
-    getWorker().postMessage({ id, colors, size });
+    getWorker().postMessage({ id, look, size, maskable });
   });
 }
 
@@ -239,14 +317,12 @@ function deflate(buffer) {
   });
 }
 
-async function flameIconPng(colors, size) {
-  const key = `${colors.join('')}@${size}`;
+async function flameIconPng(look, size, maskable = false) {
+  const key = `${lookKey(look)}@${size}${maskable ? 'm' : ''}`;
   if (cache.has(key)) return cache.get(key);
   const pending = (async () => {
-    const rgb = await renderInWorker(colors, size);
-    const raw = Buffer.alloc((size * 3 + 1) * size);
-    for (let y = 0; y < size; y += 1) rgb.copy(raw, y * (size * 3 + 1) + 1, y * size * 3, (y + 1) * size * 3);
-    return encodePng(size, size, null, await deflate(raw));
+    const rows = await renderInWorker(look, size, maskable);
+    return encodePng(size, await deflate(rows));
   })();
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
   cache.set(key, pending);
@@ -255,9 +331,9 @@ async function flameIconPng(colors, size) {
 }
 
 if (!isMainThread && parentPort) {
-  parentPort.on('message', ({ id, colors, size }) => {
+  parentPort.on('message', ({ id, look, size, maskable }) => {
     try {
-      const rgb = renderFlameRgb(colors, size);
+      const rgb = Uint8Array.from(filterRows(renderIcon(look, size, maskable), size));
       parentPort.postMessage({ id, rgb }, [rgb.buffer]);
     } catch (error) {
       parentPort.postMessage({ id, error: String(error?.message || error) });
@@ -269,4 +345,4 @@ function colorsKey(colors) {
   return colors.map((color) => color.slice(1)).join('-');
 }
 
-module.exports = { flameIconPng, parseColors, parseSize, colorsKey, DEFAULT_COLORS };
+module.exports = { flameIconPng, parseLook, lookKey, parseSize, DEFAULT_COLORS };

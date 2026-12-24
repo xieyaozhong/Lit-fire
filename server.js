@@ -4,7 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { flameIconPng, parseColors, parseSize, colorsKey } = require('./flame-icon');
+const { flameIconPng, parseLook, lookKey, parseSize } = require('./flame-icon');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -838,12 +838,11 @@ const STAMPED_SERVICE_WORKER = buildStampedServiceWorker();
 
 const BASE_MANIFEST = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'manifest.webmanifest'), 'utf8'));
 
-/** 火焰圖示 PNG：/flame-icon.png?c=fff0a8-ff9f43-ff4d2e-7e1f2b&s=192 */
+/** 火焰圖示 PNG：/flame-icon.png?c=fff0a8-ff9f43-ff4d2e-7e1f2b_ember&s=192（格式見 flame-icon.js 的 parseLook） */
 async function serveFlameIcon(res, url) {
   try {
-    const colors = parseColors(url.searchParams.get('c'));
     const size = parseSize(url.searchParams.get('s'));
-    const png = await flameIconPng(colors, size);
+    const png = await flameIconPng(parseLook(url.searchParams.get('c')), size, url.searchParams.has('m'));
     res.writeHead(200, {
       'Content-Type': 'image/png',
       'Content-Length': png.length,
@@ -856,7 +855,7 @@ async function serveFlameIcon(res, url) {
   }
 }
 
-/** 動態 manifest：帶入 ?c= 時，安裝後的 App 圖示就是那一把火的顏色。 */
+/** 動態 manifest：帶入 ?c= 時，安裝後的 App 圖示就是那一把火。 */
 function readCookie(req, name) {
   const match = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
   return match ? decodeURIComponent(match[1]) : '';
@@ -864,9 +863,9 @@ function readCookie(req, name) {
 
 function serveManifest(req, res, url) {
   // 沒有指定顏色時，使用「換圖示」存下的選擇（cookie），否則用預設火焰。
-  const key = colorsKey(parseColors(url.searchParams.get('c') || readCookie(req, 'fp_icon')));
+  const key = lookKey(parseLook(url.searchParams.get('c') || readCookie(req, 'fp_icon')));
   const icon = (size, purpose) => ({
-    src: `/flame-icon.png?c=${key}&s=${size}`,
+    src: `/flame-icon.png?c=${key}&s=${size}${purpose === 'maskable' ? '&m=1' : ''}&v=2`,
     sizes: `${size}x${size}`,
     type: 'image/png',
     purpose
@@ -914,20 +913,15 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
-// 預先畫好 15 種基本火焰的圖示，常見的圖示第一次顯示就不必等待。
-const PICKER_PALETTES = [
-  'fff0a8-ff9f43-ff4d2e-7e1f2b', 'e9ffff-69e7ff-168cff-3927a8', 'fff0ff-ff8bd8-9a5cff-43206f',
-  'f2ffd5-9cff64-1fd69a-15665c', 'ffffff-ffe47d-ff9d42-e64535', 'ff5c5c-ffd65c-48e48d-6b71ff',
-  'f7ffff-b8f4ff-4fc3ff-5b7cff', 'fff9b0-ffd60a-9d4edd-3a0ca3', 'd9fff8-4ee3c4-00a8cc-224d8f',
-  'fff2f8-ffadd2-ff5ca8-9b245f', 'f7fbff-b9ddff-7f76ff-30236f', 'effcff-6ee7ff-147cff-2720a8',
-  'fffdf0-ffe08a-ff9f5a-d84a32', 'e9e4ff-7660b8-2a1d45-050308', 'ffffff-fff7c7-ffd95e-ff8b35',
-  'fbfdff-dfe8ff-9fb4ff-2d3170', 'fff6d6-ffcf5c-ff5a6e-7d1650', 'fffafc-ffd3e6-ff8fbf-5d7f4e',
-  'f8f6ff-c3b6ff-6f6cff-1b1446', 'f2fff9-86ffcf-43c8ff-6a3dff', 'fffbe8-ffd27a-ff7a3d-46546e'
-];
+// 預先做好每一種火的小圖示，第一次顯示就不必等待。
+const ICON_LOOKS = Object.entries({
+  ember: 'fff0a8-ff9f43-ff4d2e-7e1f2b', azure: 'e9ffff-69e7ff-168cff-3927a8', dream: 'fff0ff-ff8bd8-9a5cff-43206f',
+  forest: 'f2ffd5-9cff64-1fd69a-15665c', spark: 'ffffff-ffe47d-ff9d42-e64535'
+}).map(([type, colors]) => `${colors}_${type}`);
 
 function prewarmIcons() {
-  PICKER_PALETTES.reduce(
-    (chain, key) => chain.then(() => flameIconPng(parseColors(key), 144)).catch(() => {}),
+  ICON_LOOKS.reduce(
+    (chain, key) => chain.then(() => flameIconPng(parseLook(key), 96)).catch(() => {}),
     Promise.resolve()
   );
 }
