@@ -14,9 +14,9 @@ const compare = process.argv.includes('--times');
 const CELL = compare ? 130 : 240;
 // 每種火拍第幾秒的樣子
 const AT = {
-  ember: 4, azure: 2.8, dream: 2.8, forest: 2.8, spark: 4.4, rainbow: 2.4, frost: 4.4,
-  thunder: 2.4, tide: 4, moon: 3.6, phoenix: 2.4, heart: 2.8, echo: 4, 'blue-party': 3.6,
-  dawn: 4.8, sakura: 4.8, galaxy: 2.4, dark: 2.4, 'pure-spark': 4, aurora: 1.6, flint: 3.2
+  ember: 3.6, azure: 2.8, dream: 3.6, forest: 2.8, spark: 3.2, rainbow: 2, frost: 5.2,
+  thunder: 2.8, tide: 4.4, moon: 4, phoenix: 2, heart: 3.6, echo: 4, 'blue-party': 2.4,
+  dawn: 4.4, sakura: 5.2, galaxy: 2.4, dark: 2.8, 'pure-spark': 4.4, aurora: 1.6, flint: 2
 };
 const TIMES = [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.2];
 

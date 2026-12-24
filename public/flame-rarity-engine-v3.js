@@ -481,6 +481,13 @@
     return true;
   }
 
+  /** 手指真的碰到螢幕的時刻。畫面忙的時候處理會晚幾十毫秒，節奏不能跟著跑掉。 */
+  function landedAt(event) {
+    const now = performance.now();
+    const at = event.timeStamp;
+    return event.isTrusted && at > 0 && at <= now && now - at < 500 ? at : now;
+  }
+
   function onPointerDown(event) {
     if (!button.contains(event.target)) return;
     event.preventDefault();
@@ -491,7 +498,7 @@
       return;
     }
 
-    const now = performance.now();
+    const now = landedAt(event);
     const previous = taps.at(-1)?.time;
     if (!previous || now - previous > RESET_GAP_MS) resetInput();
 

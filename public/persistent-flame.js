@@ -64,7 +64,7 @@
   let dpr = 1;
   function resize() {
     size = Math.max(40, button.clientWidth * 1.04);
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, hearth.engine === 'classic' ? 2 : 2.5); // 原本的畫法吃 CPU，不必那麼細
     const pixels = Math.round(size * dpr);
     if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
   }
@@ -175,6 +175,7 @@
     if (pace.slow > 4000) {
       hearth.engine = 'classic';
       fluid().reset();
+      resize();
     }
   }
 
@@ -276,6 +277,7 @@
     const engine = fluid();
     hearth.engine = forced !== 'classic' && engine?.supported ? 'fluid' : 'classic';
     document.documentElement.dataset.fire = hearth.engine;
+    resize();
     if (hearth.engine !== 'fluid') return;
     const idle = window.requestIdleCallback || ((run) => window.setTimeout(run, 300));
     const warm = () => {
