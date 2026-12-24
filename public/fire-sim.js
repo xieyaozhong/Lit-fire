@@ -205,11 +205,18 @@
         vec2 q = vec2(uv.x * 15., uv.y * 8. - uTime * 4.6);
         float cold = 1. + uMottle * (vnoise(q) * 1.3 + vnoise(q * 2.3 + 9.) * .9 - 1.1);
         float T = max(0., h.r - uDt * (uCool * (1. + 6. * high) + uCoolK * h.r * h.r) * cold);
-        vec2 s = texture(uSrc, uv).rg;
-        float hot = s.r + s.g;
-        float add = max(0., 1. - exp(-hot) - T) * (1. - exp(-uDt * uCatch));
-        float tint = mix(h.b, s.g / max(hot, 1e-4), clamp(add * 6. / (T + add + .02) * step(1e-4, hot), 0., 1.));
-        T += add;
+        // 沿著這一步走過的路，分三小步點著（只看終點的話，火裡會留下一圈圈的紋路）
+        float rate = 1. - exp(-uDt * uCatch / 3.), add = 0.;
+        vec2 fed = vec2(0.);
+        for (int i = 1; i <= 3; i++) {
+          vec2 s = texture(uSrc, mix(from, uv, float(i) / 3.)).rg;
+          float more = max(0., 1. - exp(-s.r - s.g) - T) * rate;
+          T += more;
+          add += more;
+          fed += s;
+        }
+        float hot = fed.r + fed.g;
+        float tint = mix(h.b, fed.g / max(hot, 1e-4), clamp(add * 6. / (T + .02) * step(1e-4, hot), 0., 1.));
         float smoke = h.g * exp(-uDt * uSmokeFade);
         smoke += uDt * uSoot * smoothstep(.015, .1, h.r) * (1. - smoothstep(.12, .3, h.r));
         vec2 e = smoothstep(vec2(0.), vec2(.04), uv) * smoothstep(vec2(0.), vec2(.04), 1. - uv);
@@ -912,7 +919,7 @@
     }
 
     const texelV = 1 / VEL_RES;
-    const texelH = 1 / HEAT_RES;
+    const texelH = 1.25 / HEAT_RES;
     const poke = new Float32Array(12);
     const second = new Float32Array(15);
     let quality = 1;
