@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { flameIconPng, parseLook, lookKey, parseSize } = require('./flame-icon');
+const { readTouch, readHint, compareTouch } = require('./touch-match');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -14,6 +15,10 @@ const DEVICE_TTL_MS = 1000 * 60 * 10;
 const BUMP_WINDOW_MS = 1700;
 const MATCH_COOLDOWN_MS = 2000;
 const REMOTE_GRACE_MS = 320;
+// 火環重疊：手機感應到「輕輕靠上」之後，等對方的報告（或輪詢帶來的線索）多久
+const TOUCH_WINDOW_MS = 1500;
+const TOUCH_COOLDOWN_MS = 6000; // 剛疊過的同一對，還疊著的時候不再算一次
+const HINT_TTL_MS = 2600;
 const FUSION_MAX_PARTS = 6;
 const LINEAGE_MAX = 12; // 一把火最多記得前面幾雙手的名字
 const RARITY_RANK = {
@@ -44,6 +49,8 @@ const rooms = new Map();
  * @type {Map<string, {device:any, room:any, at:number, ip:string, res:any, timer:any, done:boolean}>}
  */
 const pendingBumps = new Map();
+/** 等待配對中的「疊在一起」（內容和 pendingBumps 一樣，多一份感測報告 touch）。 */
+const pendingTouches = new Map();
 
 function json(res, status, data) {
   const body = JSON.stringify(data);
@@ -505,8 +512,9 @@ function finishPending(entry, payload) {
   if (!entry || entry.done) return;
   entry.done = true;
   clearTimeout(entry.timer);
-  if (pendingBumps.get(entry.device.id) === entry) pendingBumps.delete(entry.device.id);
-  if (entry.res.writableEnded || entry.res.destroyed) return;
+  const list = entry.quiet ? pendingTouches : pendingBumps;
+  if (list.get(entry.device.id) === entry) list.delete(entry.device.id);
+  if (!entry.res || entry.res.writableEnded || entry.res.destroyed) return; // 只有線索的手機，下一次輪詢就會看到
   json(entry.res, 200, { ok: true, matched: false, ...payload, state: roomState(entry.room, entry.device.id) });
 }
 
@@ -544,7 +552,9 @@ function handleBump(req, res, room, device, body) {
   finishPending(pendingBumps.get(device.id), { superseded: true });
 
   const self = { device, room, at: now, ip, res, timer: null, done: false, conflictReason: '' };
-  const isLocal = (entry) => (ip && entry.ip === ip) || (entry.room === room && room.code !== LOBBY_CODE);
+  // 疊得重一點，一支可能感覺像敲、另一支只覺得輕輕一頓：把姿勢也記下來，兩種都能互相比對
+  self.touch = body.touch ? readTouch({ ...body.touch, trip: body.trip }, now) : null;
+  const isLocal = (entry) => sameplace(self, entry);
   const candidates = [...pendingBumps.values()]
     .filter((entry) => !entry.done && entry.device.id !== device.id)
     .filter((entry) => now - entry.at <= BUMP_WINDOW_MS)
@@ -571,6 +581,7 @@ function handleBump(req, res, room, device, body) {
     if (!remote) remote = entry;
   }
 
+  if (self.touch && matchTouch(self, [...pendingTouches.values()])) return undefined;
   pendingBumps.set(device.id, self);
   self.timer = setTimeout(() => finishPending(self, { reason: self.conflictReason || 'no-partner' }), BUMP_WINDOW_MS);
   res.on('close', () => {
@@ -592,7 +603,109 @@ function handleBump(req, res, room, device, body) {
   return undefined;
 }
 
-function matchEntries(a, b) {
+const sameplace = (a, b) => Boolean(a.ip && a.ip === b.ip) || (a.room === b.room && a.room.code !== LOBBY_CODE);
+
+/** 線上除了這兩支，還有沒有別人。 */
+function onlyTwo(a, b) {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    for (const device of room.devices.values()) {
+      if (device !== a.device && device !== b.device && now - device.lastSeen < ONLINE_MS) return false;
+    }
+  }
+  return true;
+}
+
+/** 在這些手機裡，找出和 self 疊在一起的那一支；找到就傳火，回傳 true。 */
+function matchTouch(self, others) {
+  const now = Date.now();
+  let best = null;
+  for (const other of others) {
+    if (other.done || !other.touch || other.device === self.device) continue;
+    if (other.room.devices.get(other.device.id) !== other.device) continue;
+    if (now - Math.max(self.device.matchedAt || 0, other.device.matchedAt || 0) < MATCH_COOLDOWN_MS) continue;
+    if (self.device.stacked?.id === other.device.id && now - self.device.stacked.at < TOUCH_COOLDOWN_MS) continue;
+    const seen = compareTouch(self.touch, other.touch, { near: sameplace(self, other) || onlyTwo(self, other) });
+    if (!seen.ok || (best && best.seen.score >= seen.score)) continue;
+    // 同一下碰撞只算一次（剛剛已經用「敲」配對過，或是同一份線索又送來）
+    if ([self, other].some((it) => Math.abs(seen.at - (it.device.lastContact || 0)) < 600)) continue;
+    const roles = resolveRoles(self.device, other.device);
+    // 火只是傳過去的話，認錯了也不要緊；兩把火都會變（或兩支都沒有火）的時候，要很有把握才做
+    if ((roles.reason || roles.fuse || roles.split || roles.swap || roles.kindle) && !seen.sure) continue;
+    best = { other, seen };
+  }
+  if (!best) return false;
+  matchEntries(self, best.other, best.seen);
+  return true;
+}
+
+/**
+ * 火環重疊：手機感應到輕輕靠上，送來姿勢和轉動的報告。
+ * 找不到疊在一起的另一支就安靜地回應，不打擾任何人（放下手機、換手拿，也會輕輕一頓）。
+ */
+function handleTouch(req, res, room, device, body) {
+  const now = Date.now();
+  const ip = clientIp(req);
+  device.ip = ip;
+  const touch = readTouch(body, now);
+  if (!touch || (device.matchedAt && now - device.matchedAt < MATCH_COOLDOWN_MS)) {
+    return json(res, 200, { ok: true, matched: false, ignored: true, state: roomState(room, device.id) });
+  }
+  if (!device.intentManual) device.intent = device.flame ? 'send' : 'receive';
+  finishPending(pendingTouches.get(device.id), { superseded: true });
+
+  const self = { device, room, at: now, ip, res, timer: null, done: false, quiet: true, touch };
+  const hints = [];
+  for (const place of rooms.values()) {
+    for (const other of place.devices.values()) {
+      if (other.hint && other !== device && now - other.hint.at < HINT_TTL_MS && !pendingTouches.has(other.id)) {
+        for (const seen of other.hint.list) hints.push({ device: other, room: place, ip: other.ip, touch: seen, quiet: true, done: false });
+      }
+    }
+  }
+  if (matchTouch(self, [...pendingTouches.values(), ...pendingBumps.values(), ...hints])) return undefined;
+
+  pendingTouches.set(device.id, self);
+  self.timer = setTimeout(() => finishPending(self, { reason: 'no-partner' }), TOUCH_WINDOW_MS);
+  res.on('close', () => {
+    if (self.done) return;
+    self.done = true;
+    clearTimeout(self.timer);
+    if (pendingTouches.get(device.id) === self) pendingTouches.delete(device.id);
+  });
+  return undefined;
+}
+
+/** 輪詢帶來的線索：這支手機覺得「好像輕輕一頓」，看看有沒有人正在找它。 */
+function noteHint(req, room, device, url) {
+  const now = Date.now();
+  const touch = readHint(url.searchParams.get('h'), url.searchParams.get('p'), now);
+  if (!touch) return;
+  device.ip = clientIp(req);
+  device.hint = { at: now, list: [touch, ...(device.hint && now - device.hint.at < HINT_TTL_MS ? device.hint.list : [])].slice(0, 2) };
+  if (!pendingTouches.size) return;
+  if (matchTouch({ device, room, ip: device.ip, touch, quiet: true, done: false }, [...pendingTouches.values()])) device.hint = null;
+}
+
+/** 疊在一起傳的火，儀式不一樣；螢幕被蓋住的那支，等拿開了再演。 */
+function markStacked(transfer, a, b, seen) {
+  const now = Date.now();
+  a.device.stacked = { id: b.device.id, at: now };
+  b.device.stacked = { id: a.device.id, at: now };
+  transfer.way = 'ring';
+  transfer.covered = seen.facing ? [a.device.id, b.device.id] : seen.under ? [(seen.under === 'a' ? a : b).device.id] : [];
+}
+
+function matchEntries(a, b, seen = null) {
+  matchPair(a, b, seen);
+  for (const it of [a, b]) {
+    it.device.lastContact = seen?.at || Math.max(a.at || 0, b.at || 0);
+    // 同一支手機可能同時有「敲」和「疊」兩個請求在等
+    for (const list of [pendingBumps, pendingTouches]) finishPending(list.get(it.device.id), { superseded: true });
+  }
+}
+
+function matchPair(a, b, seen) {
   const roles = resolveRoles(a.device, b.device);
   if (roles.reason) {
     finishPending(a, { reason: roles.reason });
@@ -600,12 +713,18 @@ function matchEntries(a, b) {
     return undefined;
   }
   const roomOf = (device) => (device === a.device ? a.room : b.room);
+  // 兩支都覺得是敲，但是姿勢看起來是疊上去的：一樣用火環重疊的儀式
+  if (!seen && a.touch && b.touch) {
+    const look = compareTouch(a.touch, b.touch, { near: true });
+    if (look.ok && look.push > 0) seen = look;
+  }
   if (roles.kindle) {
     const now = Date.now();
     const knocked = (self, other) => self.knock && self.knock.partnerId === other.id && now - self.knock.at <= KINDLE_WINDOW_MS;
     if (knocked(a.device, b.device) && knocked(b.device, a.device)) {
       if (now - Math.max(a.device.knock.at, b.device.knock.at) >= KINDLE_MIN_GAP_MS) {
         const transfer = kindleDevices(a.device, a.room, b.device, b.room);
+        if (seen) markStacked(transfer, a, b, seen);
         finishPending(a, { matched: true, transfer });
         finishPending(b, { matched: true, transfer });
         return undefined;
@@ -625,6 +744,7 @@ function matchEntries(a, b) {
   else if (roles.swap) transfer = swapDevices(roles.swap.holder, roomOf(roles.swap.holder), roles.swap.other, roomOf(roles.swap.other));
   else if (roles.fuse) transfer = fuseDevices(a.device, a.room, b.device, b.room);
   else transfer = transferFlame(roles.source, roomOf(roles.source), roles.receiver, roomOf(roles.receiver));
+  if (seen) markStacked(transfer, a, b, seen);
   finishPending(a, { matched: true, transfer });
   finishPending(b, { matched: true, transfer });
   return undefined;
@@ -680,7 +800,9 @@ async function handleApi(req, res, pathname, url) {
       const deviceId = String(url.searchParams.get('device') || '');
       const room = getRoom(url.searchParams.get('room'));
       if (!room) return json(res, 404, { ok: false, error: '找不到房間' });
-      if (!touchDevice(room, deviceId)) return json(res, 404, { ok: false, error: '裝置已離開房間' });
+      const device = touchDevice(room, deviceId);
+      if (!device) return json(res, 404, { ok: false, error: '裝置已離開房間' });
+      if (url.searchParams.has('h')) noteHint(req, room, device, url);
       return json(res, 200, { ok: true, state: roomState(room, deviceId) });
     }
 
@@ -723,6 +845,16 @@ async function handleApi(req, res, pathname, url) {
       if (!device) return json(res, 404, { ok: false, error: '找不到裝置' });
 
       return handleBump(req, res, room, device, body);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/overlap') {
+      const body = await readJson(req);
+      const room = getRoom(body.roomCode);
+      if (!room) return json(res, 404, { ok: false, error: '找不到房間' });
+      const device = touchDevice(room, String(body.deviceId || ''));
+      if (!device) return json(res, 404, { ok: false, error: '找不到裝置' });
+
+      return handleTouch(req, res, room, device, body);
     }
 
     if (req.method === 'GET' && pathname === '/api/version') {
@@ -910,6 +1042,9 @@ setInterval(() => {
   }
   for (const [deviceId, entry] of pendingBumps.entries()) {
     if (entry.done || now - entry.at > BUMP_WINDOW_MS * 4) pendingBumps.delete(deviceId);
+  }
+  for (const [deviceId, entry] of pendingTouches.entries()) {
+    if (entry.done || now - entry.at > TOUCH_WINDOW_MS * 4) pendingTouches.delete(deviceId);
   }
 }, 60_000).unref();
 

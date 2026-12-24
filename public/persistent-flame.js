@@ -20,7 +20,8 @@
 
   const frames = window.firePassFrames || { request: window.requestAnimationFrame.bind(window) };
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const isIos = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+  // iPhone、iPad 回報的重力方向和規格相反。不能用「有沒有 requestPermission」來分：新版 Chrome 也有
+  const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const fluid = () => window.firePassFluidFire;
   let forced = '';
@@ -43,10 +44,11 @@
       wake = performance.now() + 3000;
       if (hearth.engine === 'fluid') fluid().tap(strength);
     },
-    /** 儀式：ignite 點著、arrive 接到、leave 傳出、fuse 交融。 */
+    /** 儀式：ignite 點著、arrive 接到、leave 傳出、fuse 交融；ringIn、ringOut、ringFuse、ringSpark 是火環疊著火環。 */
     play(name, detail) {
       flash = 1;
       wake = performance.now() + 3000;
+      if (name.startsWith('ring')) ringing = performance.now() + 1250; // 火在鐵環上跑：整圈鐵燒得通紅
       if (hearth.engine === 'fluid') fluid().event(name, detail);
     },
     get fps() { return pace.average ? 1000 / pace.average : 0; },
@@ -55,6 +57,7 @@
   window.firePassHearth = hearth;
 
   let flash = 0;
+  let ringing = 0;
   let stoke = 0;
   let wake = 0;
   let glow = 0;
@@ -241,7 +244,7 @@
       readColors();
       colorsAt = time;
     }
-    flash *= Math.exp(-dt * 5);
+    flash = time < ringing ? Math.max(0.9, flash) : flash * Math.exp(-dt * 5);
     stoke *= Math.exp(-dt * 2.2);
     // 照在鐵環上的火光
     glow += ((lit ? 0.35 + 0.65 * hearth.gain : 0.5 + 0.12 * Math.sin(t * 1.25) + 0.4 * hearth.gather) - glow) * (1 - Math.exp(-dt * (lit ? 3.2 : 1.6)));

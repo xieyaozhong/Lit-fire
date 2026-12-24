@@ -950,6 +950,31 @@
   }
 
   // ---------- 儀式事件：點著、接到、傳出、交融、熄滅 ----------
+  /**
+   * 沿著鐵環燒的一圈火。arc 是燒到多滿（0～1，從 from 往兩邊跑）、size 是圈有多大（1 是貼著鐵環），
+   * 圈縮小時，圓心同時從環中央落到炭上。
+   */
+  function hoop(arc, size, { spin = 1, pull = 0, heat = 1, two = false, from = Math.PI / 2 }) {
+    const r = 0.05 + 0.92 * size;
+    const cy = 0.14 + (CENTER - 0.14) * size;
+    const n = Math.max(14, Math.round(86 * (0.22 + 0.78 * size)));
+    for (let i = 0; i < n; i += 1) {
+      const f = ((i + 0.5) / n) * 2 - 1; // -1～1，0 是起火的地方
+      if (Math.abs(f) > arc) continue;
+      const a = from + f * Math.PI + T * spin * 0.6;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      // 火沿著環有粗有細，慢慢繞著走
+      const lick = 0.72 + 0.34 * Math.sin(a * 3 - T * 5.2) * Math.sin(a * 5 + T * 3.1) + 0.3 * wave(T * 9 + a * 11);
+      const tip = Math.abs(f) > arc - 0.09 && arc < 1 ? 1.45 : 1; // 跑在最前面的火頭最亮
+      const inward = pull + (s > 0 ? 0.35 + 1.5 * s : 0.3); // 上半圈的火往環裡面燒，不要一下子就飄出去
+      const [x, y, big, hot] = [c * r, cy + s * r, (0.062 + 0.022 * lick) * (0.8 + 0.2 * size), heat * lick * tip];
+      const [vx, vy, side] = [-s * spin - c * inward, c * spin - s * inward + 0.2, two ? (f < 0 ? 0 : 1) : null];
+      put(x, y, big, hot, vx, vy, side);
+      put(x, y, big * 0.62, hot * 0.8, vx, vy, side, 3);
+      if (Math.random() < DT * 1.1 * tip) fly(x, y, vx * 0.6 + rand(-0.3, 0.3), vy * 0.6 + rand(0, 0.8), rand(0.5, 1.2), rand(0.009, 0.016));
+    }
+  }
+
   function runEvents() {
     let boost = 1;
     for (let i = events.length - 1; i >= 0; i -= 1) {
@@ -987,6 +1012,48 @@
           const y = 0.2 + (e.age / 0.6) ** 1.3 * 1.75;
           for (let k = 0; k < 5; k += 1) put(Math.sin(e.age * 14 + k * 0.5) * 0.1, y - k * 0.1, 0.1 - k * 0.01, 1.2 - k * 0.18, 0, 3.6);
           for (let k = count(70, 'leave'); k > 0; k -= 1) fly(rand(-0.1, 0.1), y - rand(0, 0.4), rand(-0.4, 0.4), rand(1.4, 3), rand(0.5, 1.1), rand(0.01, 0.018));
+        }
+      } else if (e.name === 'ringIn' || e.name === 'ringFuse') {
+        // 火環疊著火環：火先沿著鐵環跑滿一圈，再打著轉往中間收，落進炭裡
+        const two = e.name === 'ringFuse'; // 一人半圈，兩種顏色
+        const close = clamp((e.age - 0.62) / 0.62);
+        if (close < 1) {
+          boost = two ? 0.3 * (1 - close) : 0.02;
+          hoop(clamp(e.age / 0.46), 1 - close ** 1.7, { spin: 0.5 + 3 * close, pull: close * 2.6, heat: 1.35 + 0.35 * close, two, from: e.from ?? Math.PI / 2 });
+        } else {
+          boost = Math.max(boost, 1 + 0.85 * Math.exp(-(e.age - 1.24) * 3.4));
+          if (!e.done) {
+            e.done = true;
+            push(0, 0.05, 0, 1.6, 0.5);
+            if (two) for (const side of [-1, 1]) puff(side * 0.12, 0.24, 0.27, 1.3, 0.2, side * 0.8, 1.4, side < 0 ? 0 : 3, side < 0 ? 0 : 1);
+            else for (const layer of [0, 1, 2]) puff((layer - 1) * 0.12, 0.1, 0.24, 1.3, 0.18, (layer - 1) * 0.7, 2, layer);
+            burst(0, 0.12, 52, { speed: [0.8, 2.8], fan: two ? 0.8 : 0.46, life: [0.7, 1.6] });
+          }
+        }
+      } else if (e.name === 'ringOut') {
+        // 火從炭裡漫開、爬滿整圈鐵環，再從接觸的地方被接走；自己的火不會變少
+        boost = Math.max(boost, 1 + 0.6 * Math.exp(-e.age * 2.2));
+        const open = clamp(e.age / 0.5);
+        const gone = clamp((e.age - 0.72) / 0.6);
+        if (gone < 1) hoop(1 - gone, 0.12 + 0.88 * (1 - (1 - open) ** 2.2), { spin: 1.2, pull: -1.7 * (1 - open), heat: 1.3 * (1 - 0.3 * gone), from: e.from ?? Math.PI / 2 });
+      } else if (e.name === 'ringSpark') {
+        // 兩圈沒有火的鐵環擦過去：火星繞著環跑一圈，在炭上點著
+        if (e.age < 0.55) {
+          boost = 0.02;
+          const a = Math.PI / 2 + (e.age / 0.55) * TAU;
+          for (const side of [1, -1]) {
+            const [x, y] = [Math.cos(a * side + (side < 0 ? Math.PI : 0)), Math.sin(a * side + (side < 0 ? Math.PI : 0))];
+            for (let k = 0; k < 5; k += 1) put(Math.cos(a * side - side * k * 0.09 + (side < 0 ? Math.PI : 0)) * 0.96, CENTER + Math.sin(a * side - side * k * 0.09 + (side < 0 ? Math.PI : 0)) * 0.96, 0.066 - k * 0.007, 1.7 - k * 0.25, -y * side * 2 - x, x * side * 2 - y);
+            for (let k = count(90, `ring${side}`); k > 0; k -= 1) fly(x * 0.97, CENTER + y * 0.97, -x * rand(0.2, 1.4) + rand(-0.5, 0.5), -y * rand(0.2, 1.4) + rand(-0.4, 0.6), rand(0.4, 1), rand(0.01, 0.018));
+          }
+        } else {
+          boost = Math.max(boost, 1 + 1.1 * Math.exp(-(e.age - 0.55) * 3.6));
+          if (!e.done) {
+            e.done = true;
+            for (const layer of [0, 1, 2]) puff((layer - 1) * 0.12, 0.1, 0.26, 1.5, 0.2, (layer - 1) * 0.7, 2.2, layer);
+            push(0, 0.05, 0, 1.7, 0.5);
+            burst(0, 0.08, 60, { speed: [0.8, 3], fan: 0.42, life: [0.7, 1.7] });
+          }
         }
       } else if (e.name === 'fuse') {
         // 兩道火從左右繞進來，撞在一起
@@ -1267,9 +1334,9 @@
     has: (name) => Boolean(TYPES[name]),
     draw,
     idle,
-    /** 儀式事件：ignite 點著、arrive 接到、leave 傳出、fuse 交融。 */
+    /** 儀式事件：ignite 點著、arrive 接到、leave 傳出、fuse 交融；ring 開頭的是兩個火環疊在一起時的版本。 */
     event(name, detail = {}) {
-      const life = { ignite: 1.8, arrive: 2.2, leave: 1.6, fuse: 2.4 }[name];
+      const life = { ignite: 1.8, arrive: 2.2, leave: 1.6, fuse: 2.4, ringIn: 2.9, ringOut: 1.9, ringFuse: 3, ringSpark: 2.4 }[name];
       if (life) events.push({ name, age: 0, life, ...detail });
     },
     /** 敲一下炭：迸一小簇火和幾顆火星。 */

@@ -407,6 +407,10 @@
       const freq = 392 * 1.122 ** Math.min(6, detail.step || 0);
       tone({ freq, dur: 0.9, gain: 0.045, attack: 0.004 });
       tone({ freq: freq * 2.76, dur: 0.35, gain: 0.014, attack: 0.002 });
+    } else if (name === 'link') {
+      // 兩圈鐵環碰在一起：低低的一聲共鳴，火沿著鐵跑過去
+      [[196, 2.6, 0.07], [294, 2.2, 0.05], [521, 1.7, 0.03], [811, 1.1, 0.016]].forEach(([freq, dur, gain]) => tone({ freq, dur, gain, attack: 0.006 }));
+      noise({ at: 0.05, dur: 1.1, gain: 0.16, attack: 0.3, type: 'bandpass', freq: 320, freqEnd: 1500, q: 0.8, release: 1.1 });
     } else if (name === 'seal') {
       // 蓋印：一聲沉鼓，鐵環餘音
       tone({ freq: 104, freqEnd: 38, dur: 0.62, gain: 0.36, attack: 0.003 });

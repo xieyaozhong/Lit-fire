@@ -4,6 +4,7 @@
 //
 //   點著：火從炭裡竄起，名字像剛夾出來的鐵，從白熱慢慢冷成骨白。第一次遇見的火，四周會先暗下來，再記進火譜。
 //   傳出：一道火往螢幕上緣飛走，自己的火還在。接到：火從螢幕上緣落進環裡。交融：兩把火繞著撞在一起。
+//   火環疊著火環：火沿著整圈鐵環跑，再往中間收（接到）或漫上鐵環、被接走（傳出）；螢幕被蓋住的那支，拿開了才演。
 //   熄滅：要按住。火會隨著時間變小，放手就回來；按到底才真的熄，留下一縷煙，和這把火的一生。
 //   醒來：關掉 App 再打開，火從炭裡醒來（app.js 的「醒火」送出 firepass:wake）。
 //   碰到的按鈕會熱起來，離開後慢慢冷。
@@ -221,16 +222,31 @@
       card.classList.remove('swapping');
     }, 900); // 這時整頁已經暗下來
   });
+  // 兩個火環疊在一起傳的火：火沿著整圈鐵環過來、過去，不是從螢幕上緣
+  const RING = {
+    sent: { event: 'ringOut', stream: '', bloomAt: 420 },
+    received: { event: 'ringIn', stream: '', bloomAt: 1180, name: 1.3 },
+    fusion: { event: 'ringFuse', bloomAt: 1220, name: 1.5 },
+    split: { event: 'ringIn', bloomAt: 1180, bloom: 0.7, name: 1.3 },
+    kindle: { event: 'ringSpark', bloomAt: 580, name: 0.9 }
+  };
+  // 螢幕還被另一支手機蓋著：先用聲音和觸感讓兩個人知道火過去了
+  window.addEventListener('firepass:covered', () => {
+    cue('link');
+    window.firePassHaptic?.([60, 40, 90], [0, 120]);
+  });
   window.addEventListener('firepass:transfer', (event) => {
     const { direction, transfer } = event.detail || {};
-    const scene = SCENES[direction];
-    if (!scene || !transfer) return;
+    if (!SCENES[direction] || !transfer) return;
+    const linked = transfer.way === 'ring';
+    const scene = linked ? { ...SCENES[direction], ...RING[direction] } : SCENES[direction];
+    if (linked && !transfer.covered?.includes(window.firePassMe?.())) cue('link');
     if (direction === 'sent') giveTo(transfer.toName);
     const wait = bringHearth();
     document.body.classList.add('passing');
     const atmosphere = window.firePassAtmosphere;
     atmosphere?.hush(wait + 1600);
-    if (scene.event === 'arrive' || scene.event === 'fuse') hearth.gain = 0.02; // 火還在路上
+    if (['arrive', 'fuse', 'ringIn', 'ringFuse', 'ringSpark'].includes(scene.event)) hearth.gain = 0.02; // 火還在路上
     later(() => {
       hearth.gain = 1;
       hearth.play(scene.event);

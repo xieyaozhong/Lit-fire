@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="傳火" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="敲出你的節奏點燃一把火，兩支手機輕碰，火就傳給身邊的人。" />
+  <meta name="description" content="敲出你的節奏點燃一把火，兩支手機輕碰，或把火環疊在一起，火就傳給身邊的人。" />
   <title>傳火計畫</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
@@ -262,11 +262,12 @@
       <li>按「開始傳火」，不需要房間代碼，所有手機會自動互相配對。</li>
       <li>照自己的節奏敲擊火環。每一下都會烙在環上，停手後，炭火聚起來，火就成形。</li>
       <li>有火的手機碰沒火的手機，火會傳過去；兩邊都有火，兩把火會融合（想直接換成對方的火，就按「我要接火」）。</li>
-      <li>用側邊或底部輕碰，或保持距離同時短促晃動。碰撞感測會自動打開；iPhone 問要不要取用動作與方向時，請按「允許」。不要把兩支 iPhone 的頂端靠在一起，會跳出 NameDrop。</li>
+      <li>用側邊或底部輕碰；或把一支手機疊到另一支上面，兩個火環對在一起，停一秒，火就會過去。螢幕朝上、面對面都可以。</li>
+      <li>碰撞感測會自動打開；iPhone 問要不要取用動作與方向時，請按「允許」。兩支 iPhone 的頂端靠近會跳出 NameDrop：疊的時候頭尾相反，或到「設定」的「一般」、「AirDrop」，關掉「將裝置互相靠近」。</li>
       <li>兩邊都沒有火時，像敲燧石一樣連碰兩下，會一起擦出「燧火」。</li>
       <li>點過、接過的火都會記進火譜。關掉 App，火也還在炭裡；想換一把，按住「熄滅」。</li>
     </ol>
-    <p class="dialog-note">碰撞的瞬間，兩支手機都會把時間送到伺服器，同一刻碰撞的會配成一對，同一個 Wi-Fi 的優先。人很多的活動，可以改用私人房間分組。</p>
+    <p class="dialog-note">碰到的瞬間，兩支手機都會把時間送到伺服器，同一刻碰到的會配成一對，同一個 Wi-Fi 的優先。疊著的時候還會比對兩支手機的角度和晃動。人很多的活動，可以改用私人房間分組。</p>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -280,6 +281,7 @@
   <script src="/airdrop-transfer.js?v=2" defer></script>
   <script src="/flame-app-icon.js?v=7" defer></script>
   <script src="/flame-fusion-display.js?v=2" defer></script>
+  <script src="/fire-overlap.js" defer></script>
   <script src="/app.js?v=5" defer></script>
   <script src="/transfer-haptic-feedback.js?v=3" defer></script>
   <script src="/flame-sound.js" defer></script>

@@ -86,7 +86,7 @@ const IDLE_TEXT = '用你的節奏<br>敲亮炭火';
 const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 
 const BUMP_REASONS = {
-  'no-partner': ['沒有感應到另一支手機', '兩支手機要在差不多同一瞬間輕碰；也可以把靈敏度數字調低一點。', 'bump'],
+  'no-partner': ['沒有感應到另一支手機', '兩支手機要在差不多同一瞬間輕碰；或是把兩個火環疊在一起，停一秒。', 'bump'],
   'no-flame': ['兩支手機都還沒有火', '請其中一人先敲擊火環點出火焰，再碰一次。', 'ring'],
 
   'same-flame': ['你們已經擁有同一簇火', '這把火已經傳過了，試著碰碰下一位旅人吧！', 'flame'],
@@ -121,7 +121,8 @@ const state = {
   lastApiErrorAt: 0,
   flameParticles: [],
   ambientParticles: [],
-  toastTimer: null
+  toastTimer: null,
+  heldState: null
 };
 
 function clamp(value, min, max) {
@@ -384,7 +385,10 @@ async function pollState() {
   if (!state.roomCode || !state.deviceId || state.pollInFlight || state.rejoining) return;
   state.pollInFlight = true;
   try {
-    const data = await api(`/api/state?room=${encodeURIComponent(state.roomCode)}&device=${encodeURIComponent(state.deviceId)}`, { timeout: 8000 });
+    const overlap = state.motionEnabled ? window.firePassOverlap : null;
+    const asked = performance.now();
+    const data = await api(`/api/state?room=${encodeURIComponent(state.roomCode)}&device=${encodeURIComponent(state.deviceId)}${overlap?.query() || ''}`, { timeout: 8000 });
+    overlap?.timed(performance.now() - asked);
     setOnline(true);
     applyServerState(data.state);
   } catch (error) {
@@ -433,6 +437,12 @@ function resumeConnection() {
 
 function applyServerState(serverState, initial = false) {
   if (!serverState) return;
+  // 兩個火環還疊著、螢幕被蓋住：等拿開了再演，不然會錯過
+  if (!initial && serverState.lastTransfer && serverState.lastTransfer.id !== state.lastTransferId
+    && window.firePassOverlap?.waits(serverState.lastTransfer, state.deviceId, () => applyServerState(state.heldState))) {
+    state.heldState = serverState;
+    return;
+  }
   if (Number.isFinite(serverState.onlineCount)) state.onlineCount = serverState.onlineCount;
   if (serverState.mode) state.mode = serverState.mode;
   renderPeople(serverState.devices || []);
@@ -572,7 +582,7 @@ function renderPeople(devices) {
     : devices.filter((device) => !device.isCurrent).length;
   const statusTitle = elements.transferStatus.querySelector('strong')?.textContent || '';
   if (otherCount > 0 && elements.transferStatus.classList.contains('idle') && statusTitle === '等待另一支手機') {
-    setTransferStatus('idle', '準備好了', '把兩支手機輕碰一下就會自動傳火：有火的傳給沒火的。', 'bump');
+    setTransferStatus('idle', '準備好了', '兩支手機輕碰一下，或把兩個火環疊在一起停一秒，有火的就會傳給沒火的。', 'bump');
   }
 }
 
@@ -840,7 +850,7 @@ function setRole(role, { manual = false, quiet = false } = {}) {
     } else if (holding && state.roleManual) {
       setTransferStatus('idle', '只接火、不融合', '碰到有火的手機時，你會直接換成對方的火。', 'hand');
     } else {
-      setTransferStatus('idle', '準備接收火焰', '和有火的手機輕碰一下，就會自動接到火。', 'hand');
+      setTransferStatus('idle', '準備接收火焰', '和有火的手機輕碰一下，或把火環疊在一起，就會接到火。', 'hand');
     }
   }
 
@@ -910,8 +920,8 @@ function startMotion(announce = true) {
   state.motionEnabled = true;
   elements.motionOrb.classList.add('active');
   elements.motionOrb.closest('.motion-card')?.classList.add('on');
-  elements.motionStatus.textContent = '已啟用，等待碰撞';
-  elements.motionHint.textContent = '用手機側邊或底部輕碰另一支手機，不要用力撞螢幕。';
+  elements.motionStatus.textContent = '已啟用，等另一支手機';
+  elements.motionHint.textContent = '用側邊輕碰另一支手機，或把兩個火環疊在一起，停一秒。';
   elements.enableMotionButton.textContent = '關閉';
   elements.enableMotionButton.setAttribute('aria-label', '關閉動作感測');
   if (announce) showToast('動作感測已啟用');
@@ -966,6 +976,7 @@ function disableMotion() {
 function handleDeviceMotion(event) {
   const acceleration = event.acceleration || {};
   const withGravity = event.accelerationIncludingGravity || {};
+  if (acceleration.x == null && withGravity.x == null) return; // 感測器還沒準備好的空資料，不能當成「突然變成零」
   const ax = Number(acceleration.x) || 0;
   const ay = Number(acceleration.y) || 0;
   const az = Number(acceleration.z) || 0;
@@ -977,6 +988,9 @@ function handleDeviceMotion(event) {
   const gravityMagnitude = Math.sqrt(gx * gx + gy * gy + gz * gz);
   const jerk = state.lastMotionMagnitude === null ? 0 : Math.abs(gravityMagnitude - state.lastMotionMagnitude);
   state.lastMotionMagnitude = gravityMagnitude;
+
+  const touch = window.firePassOverlap?.feed(event);
+  if (touch) reportOverlap(touch);
 
   const strength = Math.max(linearMagnitude, jerk * 1.6);
   const threshold = Number(elements.sensitivityInput.value);
@@ -1073,7 +1087,9 @@ async function triggerBump(strength = 12) {
         roomCode: state.roomCode,
         deviceId: state.deviceId,
         intent: state.roleManual ? state.role : 'auto',
-        strength: clamp(Math.round(strength * 4), 1, 100)
+        strength: clamp(Math.round(strength * 4), 1, 100),
+        touch: state.motionEnabled ? window.firePassOverlap?.strike() || undefined : undefined,
+        trip: window.firePassOverlap?.trip()
       })
     });
     // 被新的碰撞取代或在冷卻中：交給最新的那一次處理。
@@ -1081,17 +1097,7 @@ async function triggerBump(strength = 12) {
     applyServerState(data.state);
     if (data.matched || bumpId !== state.bumpSeq) return;
     if (Date.now() - state.successAt < SUCCESS_QUIET_MS) return;
-    const [title, detail, sign] = BUMP_REASONS[data.reason] || BUMP_REASONS['no-partner'];
-    window.dispatchEvent(new CustomEvent('firepass:bump', { detail: { reason: data.reason || 'no-partner' } }));
-    if (data.reason === 'first-knock') {
-      // 第一下：提示再碰一下，並給一點像敲燧石的觸感
-      const who = data.partnerName ? `你和 ${data.partnerName} ` : '兩支手機';
-      setTransferStatus('idle', title, `${who}都還沒有火——像敲燧石一樣，6 秒內再碰一次，就能一起擦出火。`, sign);
-      navigator.vibrate?.([12, 30, 12]);
-      return;
-    }
-    setTransferStatus('idle', title, detail, sign);
-    navigator.vibrate?.([20, 40, 20]);
+    tellReason(data);
   } catch (error) {
     if (error.status === 404) {
       rejoinSilently();
@@ -1099,6 +1105,44 @@ async function triggerBump(strength = 12) {
       return;
     }
     if (bumpId === state.bumpSeq) setTransferStatus('idle', '碰撞同步失敗', error.message, 'alert');
+  }
+}
+
+/** 碰到了卻沒有傳火：說明原因。 */
+function tellReason(data) {
+  const [title, detail, sign] = BUMP_REASONS[data.reason] || BUMP_REASONS['no-partner'];
+  window.dispatchEvent(new CustomEvent('firepass:bump', { detail: { reason: data.reason || 'no-partner' } }));
+  if (data.reason === 'first-knock') {
+    // 第一下：提示再碰一下，並給一點像敲燧石的觸感
+    const who = data.partnerName ? `你和 ${data.partnerName} ` : '兩支手機';
+    setTransferStatus('idle', title, `${who}都還沒有火——像敲燧石一樣，6 秒內再碰一次，就能一起擦出火。`, sign);
+    navigator.vibrate?.([12, 30, 12]);
+    return;
+  }
+  setTransferStatus('idle', title, detail, sign);
+  navigator.vibrate?.([20, 40, 20]);
+}
+
+/**
+ * 火環重疊：fire-overlap.js 覺得有東西輕輕靠上來，把報告交給伺服器比對。
+ * 放下手機、換手拿也會這樣，所以沒找到疊在一起的手機時不說話。
+ */
+async function reportOverlap(touch) {
+  if (!state.roomCode || !state.deviceId || state.rejoining) return;
+  const now = Date.now();
+  if (now - state.successAt < 2200) return;
+  if (Math.abs(now - touch.age - state.lastBumpAt) < 350) return; // 同一下已經當成「敲」送出去了
+  try {
+    const data = await api('/api/overlap', {
+      method: 'POST',
+      timeout: 6000,
+      body: JSON.stringify({ roomCode: state.roomCode, deviceId: state.deviceId, ...touch })
+    });
+    if (data.superseded || data.ignored) return;
+    applyServerState(data.state);
+    if (!data.matched && data.reason && data.reason !== 'no-partner') tellReason(data);
+  } catch (error) {
+    if (error.status === 404) rejoinSilently();
   }
 }
 
