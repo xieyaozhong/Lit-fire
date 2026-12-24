@@ -10,7 +10,8 @@
 // 手機不支援時 create() 回傳 null，畫面會自動改用原本的畫法（themed-fire.js）。
 (() => {
   const VEL_RES = 128; // 空氣流動的格數
-  const HEAT_RES = 256; // 熱與煙的格數
+  const HEAT_RES = 512; // 熱與煙的格數：越細，火舌的摺子越清楚
+  const SRC_RES = 256; // 火種
   const GLOW_RES = 64; // 光暈
   const SPARK_SIDE = 32; // 火星最多 32×32 顆
   const MAX_SPARKS = SPARK_SIDE * SPARK_SIDE;
@@ -74,8 +75,14 @@
       uniform sampler2D uVel, uHeat, uSrc;
       uniform vec2 uUp, uWind;
       uniform float uDt, uLift, uDamp, uDrive, uSmokeLift, uFloor, uTime, uWild, uStiff;
+      uniform vec2 uDraft; // 火堆自己抽上來的風：強度、寬度
       ${NOISE}
-      float swirlField(vec2 p) { return vnoise(p) + .5 * vnoise(p * 2.3 + 17.); }
+      // 轉個角度、再推歪一點：格子狀的雜訊會讓火的邊緣長出一排整齊的倒刺
+      float swirlField(vec2 p) {
+        p = mat2(.8, .6, -.6, .8) * p;
+        p += (vnoise(p * .47 + 5.) - .5) * vec2(1.9, -1.4);
+        return vnoise(p) + .42 * vnoise(p * 1.93 + 17.);
+      }
       uniform vec4 uPoke[3];
       uniform vec3 uPokeR;
       void main() {
@@ -86,10 +93,14 @@
         a += uUp * ((uLift * h.r + uSmokeLift * h.g) * uDt);
         a += uWind * (min(h.r * 2.5, 1.) * uDt);
         // 周圍空氣的亂流：把火撕成一片片火舌
-        vec2 q = vec2(uv.x * 7., uv.y * 5.5 - uTime * 2.3);
+        // （跟著火一起往上走，不然火經過時會被切成一格一格的鋸齒）
+        vec2 q = vec2(uv.x * 7., uv.y * 5.5 - uTime * (2.3 + uDraft.x * 3.2));
         float n0 = swirlField(q);
         vec2 stir = vec2(swirlField(q + vec2(0., .12)) - n0, n0 - swirlField(q + vec2(.12, 0.))) / .12;
         a += stir * (uWild * min(h.r * 3., 1.) * uDt);
+        // 火堆會抽風：整柱空氣一起往上走，火舌才會拉長，不會捲成一朵香菇
+        float off = (uv.x - .5) / uDraft.y;
+        a.y += max(0., uDraft.x * exp(-off * off) * smoothstep(uFloor, uFloor + .12, uv.y) - a.y) * (1. - exp(-5. * uDt));
         vec4 s = texture(uSrc, uv);
         float hot = s.r + s.g;
         a = mix(a, s.ba / max(hot, 1e-4), 1. - exp(-hot * uDrive * uDt));
@@ -169,13 +180,31 @@
     // 熱：被空氣帶著走、冷卻、變成煙；新的熱從火種慢慢點著。r 溫度、g 煙、b 兩把火的比例
     heat: `${HEAD}
       uniform sampler2D uVel, uHeat, uSrc;
-      uniform float uDt, uCool, uCoolK, uCatch, uSoot, uSmokeFade, uBaseY, uSpan;
+      uniform float uDt, uCool, uCoolK, uCatch, uSoot, uSmokeFade, uBaseY, uSpan, uRes, uTime, uMottle, uCrisp;
+      ${NOISE}
+      // 銳利的取樣（Catmull-Rom）：熱每一格都要被搬一次，用一般的內插會越搬越糊，火就像果凍
+      vec4 carry(vec2 p) {
+        vec2 at = p * uRes, tc = floor(at - .5) + .5, f = at - tc;
+        vec2 w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f);
+        vec2 w = w1 + w2, t0 = (tc - 1.) / uRes, t1 = (tc + w2 / w) / uRes, t3 = (tc + 2.) / uRes;
+        vec4 c = (texture(uHeat, vec2(t0.x, t1.y)) * w0.x + texture(uHeat, t1) * w.x + texture(uHeat, vec2(t3.x, t1.y)) * w3.x) * w.y
+          + texture(uHeat, vec2(t1.x, t0.y)) * w.x * w0.y + texture(uHeat, vec2(t1.x, t3.y)) * w.x * w3.y;
+        c /= (w0.x + w.x + w3.x) * w.y + w.x * (w0.y + w3.y);
+        // 不能超出附近四格的範圍，否則邊緣會抖
+        ivec2 i = ivec2(tc);
+        vec4 a = texelFetch(uHeat, i, 0), b = texelFetch(uHeat, i + ivec2(1, 0), 0), d = texelFetch(uHeat, i + ivec2(0, 1), 0), e = texelFetch(uHeat, i + 1, 0);
+        return clamp(c, min(min(a, b), min(d, e)), max(max(a, b), max(d, e)));
+      }
       void main() {
         vec2 v = texture(uVel, uv).xy;
-        vec4 h = texture(uHeat, uv - uDt * v);
+        vec2 from = uv - uDt * v;
+        vec4 h = mix(texture(uHeat, from), carry(from), uCrisp);
         // 竄得太高的火尖冷得快，不會頂到畫布邊
-        float high = smoothstep(1.3, 2., (uv.y - uBaseY) * uSpan);
-        float T = max(0., h.r - uDt * (uCool * (1. + 2.4 * high) + uCoolK * h.r * h.r));
+        float high = smoothstep(1.15, 1.75, (uv.y - uBaseY) * uSpan);
+        // 冷熱不均：混到冷空氣的地方先暗下來，火裡才有一條條的紋理與破洞
+        vec2 q = vec2(uv.x * 15., uv.y * 8. - uTime * 4.6);
+        float cold = 1. + uMottle * (vnoise(q) * 1.3 + vnoise(q * 2.3 + 9.) * .9 - 1.1);
+        float T = max(0., h.r - uDt * (uCool * (1. + 6. * high) + uCoolK * h.r * h.r) * cold);
         vec2 s = texture(uSrc, uv).rg;
         float hot = s.r + s.g;
         float add = max(0., 1. - exp(-hot) - T) * (1. - exp(-uDt * uCatch));
@@ -206,7 +235,8 @@
       uniform vec3 uRootColor;
       uniform vec3 uTwo[5]; // 融合火的第二套顏色（白熱、亮、主、次、暗）
       uniform float uDuo;
-      uniform float uTime, uDetail, uGlowGain, uSmokeGain, uExposure, uBaseY, uHueSpeed, uHueScale, uFill, uSkin, uRoot, uRootGain, uStrand, uMist;
+      uniform float uTime, uSpan, uDetail, uGlowGain, uSmokeGain, uExposure, uBaseY, uHueSpeed, uHueScale, uFill, uSkin, uRoot, uRootGain, uStrand, uMist;
+      uniform vec3 uThick; // 薄處的亮度、厚處的亮度、多厚算厚
       uniform int uMode; // 0 一般、1 黑火、2 虹焰
       ${NOISE}
       ${COLORS}
@@ -234,6 +264,7 @@
         float strand = fbm(vec2(p.x * 24., p.y * 6.5 - uTime * 3.2));
         T *= 1. - uStrand * .5 + uStrand * strand;
         // 火根：剛從炭裡冒出來的地方比較透
+        T *= 1. - .92 * smoothstep(1.3, 1.75, (uv.y - uBaseY) * uSpan); // 竄出火環太高的碎火淡掉
         float root = uRoot > 0. ? smoothstep(uBaseY - .03, uBaseY + uRoot, uv.y) : 1.;
         T *= mix(.3, 1., root);
         float body = smoothstep(.035, .24, T);
@@ -254,7 +285,9 @@
           cover = smoothstep(.05, .22, T) * .96;
           color += main1 * glow * uGlowGain * (1. - cover);
         } else {
-          float level = clamp(T * uExposure, 0., 1.);
+          // 厚薄：火的中間疊得厚，看起來亮而黃；邊緣與扯開的薄片又暗又紅、透得過去
+          float thick = smoothstep(.04, uThick.z, glow);
+          float level = clamp(T * uExposure * mix(uThick.x, uThick.y, thick), 0., 1.);
           vec3 c = mix(ramp(level), ramp2(level), duo);
           if (uMode == 2) {
             vec3 band = mix(hue((uv.y - uBaseY) * uHueScale - uTime * uHueSpeed), vec3(1.), .14);
@@ -704,6 +737,12 @@
             gl.bindFramebuffer(gl.FRAMEBUFFER, item.buffer);
             gl.clear(gl.COLOR_BUFFER_BIT);
           }
+        },
+        dispose() {
+          for (const item of [a, b]) {
+            gl.deleteFramebuffer(item.buffer);
+            item.textures.forEach((texture) => gl.deleteTexture(texture));
+          }
         }
       };
     };
@@ -732,7 +771,7 @@
       prs = pair(VEL_RES);
       heat = pair(HEAT_RES);
       glow = pair(GLOW_RES);
-      src = target(HEAT_RES);
+      src = target(SRC_RES);
       div = target(VEL_RES);
       curl = target(VEL_RES);
       spark = pair(SPARK_SIDE, 2);
@@ -859,6 +898,19 @@
       born = 0;
     }
 
+    /** 跟不上的手機改用粗一點的格子算熱；換的時候把正在燒的火抄過去，畫面不會斷。 */
+    function fitHeat() {
+      const want = quality <= 0.6 ? HEAT_RES / 2 : quality >= 0.8 ? HEAT_RES : heat.read.size;
+      if (want === heat.read.size) return;
+      const next = pair(want);
+      const u = use('copy');
+      bindTexture(u, 'uTex', 0, heat.read.texture);
+      blit(next.write);
+      next.swap();
+      heat.dispose();
+      heat = next;
+    }
+
     const texelV = 1 / VEL_RES;
     const texelH = 1 / HEAT_RES;
     const poke = new Float32Array(12);
@@ -916,6 +968,7 @@
         if (canvas.width !== pixels) canvas.width = canvas.height = pixels;
         gl.disable(gl.BLEND);
         gl.clearColor(0, 0, 0, 0);
+        fitHeat();
 
         // 火種
         gl.bindFramebuffer(gl.FRAMEBUFFER, src.buffer);
@@ -949,7 +1002,7 @@
           bindTexture(u, 'uHeat', 1, heat.read.texture);
           bindTexture(u, 'uSrc', 2, src.texture);
           gl.uniform4fv(u.uPoke, poke);
-          setValues(u, { uUp: up, uWind: wind, uDt: h, uLift: p.lift, uDamp: p.damp, uDrive: p.drive, uSmokeLift: p.smokeLift, uFloor: p.floor, uTime: time % 1000, uWild: p.wild, uStiff: p.stiff, uPokeR: radii });
+          setValues(u, { uUp: up, uWind: wind, uDt: h, uLift: p.lift, uDamp: p.damp, uDrive: p.drive, uSmokeLift: p.smokeLift, uFloor: p.floor, uTime: time % 1000, uWild: p.wild, uStiff: p.stiff, uDraft: p.draft, uPokeR: radii });
           blit(vel.write);
           vel.swap();
 
@@ -996,7 +1049,7 @@
           bindTexture(u, 'uVel', 0, vel.read.texture);
           bindTexture(u, 'uHeat', 1, heat.read.texture);
           bindTexture(u, 'uSrc', 2, src.texture);
-          setValues(u, { uDt: h, uCool: p.cool, uCoolK: p.coolHot, uCatch: p.catch, uSoot: p.soot, uSmokeFade: p.smokeFade, uBaseY: p.baseY, uSpan: span });
+          setValues(u, { uDt: h, uCool: p.cool, uCoolK: p.coolHot, uCatch: p.catch, uSoot: p.soot, uSmokeFade: p.smokeFade, uBaseY: p.baseY, uSpan: span, uRes: heat.read.size, uTime: time % 1000, uMottle: p.mottle, uCrisp: p.crisp });
           blit(heat.write);
           heat.swap();
         }
@@ -1069,7 +1122,7 @@
         setValues(u, {
           ...shared, uDuo: other ? 1 : 0, uTexel: [texelH, texelH], uDetail: p.detail, uGlowGain: p.glow, uSmokeGain: p.smoke, uExposure: p.exposure,
           uHueSpeed: p.hueSpeed, uHueScale: p.hueScale, uFill: p.fill, uSkin: p.skin, uRoot: p.root, uRootGain: p.rootGain,
-          uRootColor: p.rootColor, uStrand: p.strand, uMist: p.mist
+          uRootColor: p.rootColor, uStrand: p.strand, uMist: p.mist, uThick: p.thick
         });
         blit(film);
         if (sparking) {
