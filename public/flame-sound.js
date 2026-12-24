@@ -397,6 +397,11 @@
       // 滅了：一口白煙，和鐵冷掉的一聲悶響
       noise({ dur: 1.5, gain: 0.2, attack: 0.01, type: 'lowpass', freq: 5200, freqEnd: 420, q: 0.5, release: 1.4 });
       tone({ freq: 92, freqEnd: 44, dur: 0.5, gain: 0.2, attack: 0.004 });
+    } else if (name === 'wake') {
+      // 醒來：炭裡「呼」地一口氣，帶一點鐵環的餘音
+      noise({ dur: 1.3, gain: 0.2, attack: 0.16, type: 'lowpass', freq: 380, freqEnd: 1900, q: 0.6, release: 0.9 });
+      tone({ freq: 74, freqEnd: 112, dur: 0.8, gain: 0.16, attack: 0.09 });
+      tone({ freq: 523, dur: 1.5, gain: 0.028, attack: 0.02 });
     } else if (name === 'hand') {
       // 火路上每亮起一雙手，輕輕敲一下，越來越高
       const freq = 392 * 1.122 ** Math.min(6, detail.step || 0);

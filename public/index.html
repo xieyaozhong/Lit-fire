@@ -247,6 +247,14 @@
     </section>
   </main>
 
+  <!-- 醒火：iPhone 打開 App 的第一下，叫醒炭火，同時打開碰撞感測 -->
+  <button id="wakeGate" class="wake-gate" type="button" hidden>
+    <strong id="wakeTitle">炭還是熱的</strong>
+    <span id="wakeFlame"></span>
+    <em>輕點一下，叫醒它</em>
+    <small>會一起打開碰撞感測，iPhone 問的時候請按「允許」</small>
+  </button>
+
   <dialog id="helpDialog" class="help-dialog" aria-labelledby="helpTitle">
     <button id="closeHelpButton" class="dialog-close" type="button" aria-label="關閉"><svg class="i"><use href="#i-close" /></svg></button>
     <h2 id="helpTitle">怎麼傳火</h2>
@@ -254,9 +262,9 @@
       <li>按「開始傳火」，不需要房間代碼，所有手機會自動互相配對。</li>
       <li>照自己的節奏敲擊火環。每一下都會烙在環上，停手後，炭火聚起來，火就成形。</li>
       <li>有火的手機碰沒火的手機，火會傳過去；兩邊都有火，兩把火會融合（想直接換成對方的火，就按「我要接火」）。</li>
-      <li>兩台手機都啟用動作感測，用側邊或底部輕碰，或保持距離同時短促晃動。不要把 iPhone 頂端靠在一起，會跳出 NameDrop。</li>
+      <li>用側邊或底部輕碰，或保持距離同時短促晃動。碰撞感測會自動打開；iPhone 問要不要取用動作與方向時，請按「允許」。不要把兩支 iPhone 的頂端靠在一起，會跳出 NameDrop。</li>
       <li>兩邊都沒有火時，像敲燧石一樣連碰兩下，會一起擦出「燧火」。</li>
-      <li>點過、接過的火都會記進火譜。想換一把，按住「熄滅」。</li>
+      <li>點過、接過的火都會記進火譜。關掉 App，火也還在炭裡；想換一把，按住「熄滅」。</li>
     </ol>
     <p class="dialog-note">碰撞的瞬間，兩支手機都會把時間送到伺服器，同一刻碰撞的會配成一對，同一個 Wi-Fi 的優先。人很多的活動，可以改用私人房間分組。</p>
   </dialog>

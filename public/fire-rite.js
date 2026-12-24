@@ -4,7 +4,8 @@
 //
 //   點著：火從炭裡竄起，名字像剛夾出來的鐵，從白熱慢慢冷成骨白。第一次遇見的火，四周會先暗下來，再記進火譜。
 //   傳出：一道火往螢幕上緣飛走，自己的火還在。接到：火從螢幕上緣落進環裡。交融：兩把火繞著撞在一起。
-//   熄滅：要按住。火會隨著時間變小，放手就回來；按到底才真的熄，留下一縷煙。
+//   熄滅：要按住。火會隨著時間變小，放手就回來；按到底才真的熄，留下一縷煙，和這把火的一生。
+//   醒來：關掉 App 再打開，火從炭裡醒來（app.js 的「醒火」送出 firepass:wake）。
 //   碰到的按鈕會熱起來，離開後慢慢冷。
 //
 // 儀式不會擋住操作：點一下畫面就能跳過。偏好減少動態時，只留下文字。
@@ -77,6 +78,14 @@
     reveal(type, { rank });
   });
 
+  // 醒來：不是新的火，所以輕一點，名字也只冷一次
+  window.addEventListener('firepass:wake', () => {
+    hearth.play('ignite', { strength: 0.5 });
+    window.firePassAtmosphere?.bloom(0.55);
+    cue('wake');
+    reveal(button.dataset.flameType, { rank: 1, wait: 0.35 });
+  });
+
   // ---------- 傳火、接火、交融 ----------
   const caption = document.createElement('div');
   caption.className = 'rite-caption';
@@ -88,12 +97,33 @@
   let mine = null; // 現在手上的火
   window.addEventListener('firepass:flame', (event) => { mine = event.detail?.flame || null; });
 
+  // 這把火傳給過誰（熄滅的時候要說）；和火一樣記在這支手機裡
+  const GIVEN = 'firePassGiven';
+  const idOf = (flame) => (flame ? `${flame.bornAt || 0}-${flame.seed || 0}` : '');
+  function given() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(GIVEN) || 'null');
+      return saved && saved.id === idOf(mine) && Array.isArray(saved.names) ? saved.names : [];
+    } catch {
+      return [];
+    }
+  }
+  function giveTo(name) {
+    if (!name || !mine) return;
+    try {
+      localStorage.setItem(GIVEN, JSON.stringify({ id: idOf(mine), names: [...given().filter((item) => item !== name), name].slice(-12) }));
+    } catch {
+      // 記不住就不說
+    }
+  }
+
   const FLAME_MARK = '<svg class="i" aria-hidden="true"><use href="#i-flame"></use></svg>';
   /** 一條火路：每一雙手依序亮起來，最後停在現在拿著火的人。meet 是兩把火（兩雙手）往中間會合。 */
-  function drawPath(names, meet = false) {
+  function drawPath(names, meet = false, fade = false) {
     const path = caption.lastElementChild;
     path.replaceChildren();
     path.classList.toggle('meet', meet);
+    path.classList.toggle('fade', fade);
     if (names.length < 2) return 0;
     const list = meet ? [names[0], '', names[1]] : names.length > 5 ? ['…', ...names.slice(-4)] : names;
     list.forEach((name, i) => {
@@ -106,14 +136,15 @@
       label.textContent = name;
       node.append(dot, label);
       path.append(node);
-      if (name && !reduceMotion) later(() => caption.classList.contains('show') && cue('hand', { step: i }), 760 + order * 240);
+      if (name && !reduceMotion) later(() => caption.classList.contains('show') && cue('hand', { step: fade ? 5 - i : i }), (fade ? 1500 : 760) + order * (fade ? 320 : 240));
     });
     return list.length;
   }
 
-  function say(title, detail, note, hold = 3400, { path = [], meet = false } = {}) {
+  function say(title, detail, note, hold = 3400, { path = [], meet = false, fade = false } = {}) {
     const [strong, span, small] = caption.children;
-    const hands = drawPath(path, meet);
+    const hands = drawPath(path, meet, fade);
+    caption.classList.toggle('farewell', fade);
     strong.textContent = title;
     span.textContent = detail || '';
     small.textContent = note || '';
@@ -128,7 +159,7 @@
     document.body.classList.add('passing');
     captionAt = performance.now();
     window.clearTimeout(captionTimer);
-    captionTimer = later(hush, hold + Math.max(0, hands - 2) * 260);
+    captionTimer = later(hush, hold + Math.max(0, hands - 2) * (fade ? 340 : 260));
   }
   function hush() {
     if (!caption.classList.contains('show')) return;
@@ -194,6 +225,7 @@
     const { direction, transfer } = event.detail || {};
     const scene = SCENES[direction];
     if (!scene || !transfer) return;
+    if (direction === 'sent') giveTo(transfer.toName);
     const wait = bringHearth();
     document.body.classList.add('passing');
     const atmosphere = window.firePassAtmosphere;
@@ -218,6 +250,21 @@
       card.classList.remove('naming', 'first');
     }
   });
+
+  // ---------- 火的一生 ----------
+  /** 熄滅之後，煙往上走，說完這把火燒了多久、經過誰的手，名字一個一個暗下去。 */
+  function farewell(flame) {
+    if (!flame) return;
+    const hands = (Number(flame.passes) || 0) + 1;
+    const names = given();
+    const burned = window.firePassRing?.burned(flame) || '';
+    const road = hands > 1 ? `走過 ${hands} 雙手` : names.length ? '從你手上傳了出去' : '';
+    const last = names.slice(-2).join('、');
+    const note = names.length ? `你把它傳給過 ${last}${names.length > 2 ? ` 等 ${names.length} 個人` : ''}` : '';
+    say(`${flame.name || '火'} 熄了`, [burned, road].filter(Boolean).join('，') || '才剛點著，就回到炭裡', note, 4200, {
+      path: hands > 1 ? [...(flame.lineage || []), '你'] : [], fade: true
+    });
+  }
 
   // ---------- 按住熄滅 ----------
   const HOLD = 1100;
@@ -246,9 +293,11 @@
       window.clearTimeout(coolTimer);
       coolTimer = later(() => document.body.classList.remove('cooling'), 2300);
       window.firePassHaptic?.([30], [0]);
+      const last = mine;
       armed = true;
       resetButton.click();
       armed = false;
+      farewell(last);
       later(() => { hearth.gain = 1; }, 400);
     };
     const start = (event) => {
@@ -287,7 +336,12 @@
     resetButton.addEventListener('contextmenu', (event) => event.preventDefault());
     // 短按不算；鍵盤與輔助工具的「按一下」（detail 為 0）直接熄滅
     window.addEventListener('click', (event) => {
-      if (!event.target?.closest?.('#resetFlameButton') || armed || event.detail === 0) return;
+      if (!event.target?.closest?.('#resetFlameButton') || armed) return;
+      if (event.detail === 0) {
+        const last = mine;
+        later(() => farewell(last), 0);
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
       const toast = document.getElementById('toast');

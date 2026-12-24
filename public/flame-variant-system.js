@@ -42,9 +42,9 @@
       { id: 'forest-ancient', label: '古樹', chance: .04, style: 'halo', glow: '120,200,110', hue: -20, speed: 4.0, ringSpeed: 4.4, flashSpeed: 3.2, scale: 1.04, brightness: 1.1, saturate: 1.2 }
     ],
     spark: [
-      { id: 'spark-drift', label: '飛絮', chance: .22, style: 'a', glow: '255,218,122', hue: 4, speed: 3.05, ringSpeed: 3.3, flashSpeed: 2.38, scale: 1.025, brightness: 1.17, saturate: 1.08 },
+      { id: 'spark-drift', label: '飛絮', chance: .22, style: 'a', glow: '255,218,122', hue: -3, speed: 3.05, ringSpeed: 3.3, flashSpeed: 2.38, scale: 1.025, brightness: 1.17, saturate: 1.08 },
       { id: 'spark-flare', label: '爆芒', chance: .11, style: 'b', glow: '255,165,76', hue: -6, speed: 2.15, ringSpeed: 2.32, flashSpeed: 1.55, scale: 1.065, brightness: 1.25, saturate: 1.16 },
-      { id: 'spark-meteor', label: '流星', chance: .08, style: 'ripple', glow: '255,230,150', hue: 2, speed: 2.4, ringSpeed: 1.9, flashSpeed: 1.8, scale: 1.045, brightness: 1.22, saturate: 1.08 },
+      { id: 'spark-meteor', label: '流星', chance: .08, style: 'ripple', glow: '255,230,150', hue: -5, speed: 2.4, ringSpeed: 1.9, flashSpeed: 1.8, scale: 1.045, brightness: 1.22, saturate: 1.08 },
       { id: 'spark-gemini', label: '雙子', chance: .05, style: 'twin', glow: '255,200,120', hue: -10, speed: 2.8, ringSpeed: 3.1, flashSpeed: 2.2, scale: 1.04, brightness: 1.18, saturate: 1.16 }
     ],
     rainbow: [
@@ -84,8 +84,8 @@
       { id: 'dark-eclipse', label: '蝕影', chance: .08, style: 'b', glow: '162,146,218', hue: 9, speed: 4.1, ringSpeed: 4.43, flashSpeed: 2.95, scale: 1.025, brightness: 1.11, saturate: 1.06 }
     ],
     'pure-spark': [
-      { id: 'pure-spark-sacred', label: '聖輝', chance: .15, style: 'a', glow: '255,244,187', hue: 2, speed: 2.25, ringSpeed: 2.43, flashSpeed: 1.76, scale: 1.065, brightness: 1.3, saturate: 1.08 },
-      { id: 'pure-spark-nova', label: '星核', chance: .07, style: 'b', glow: '255,216,118', hue: -6, speed: 1.85, ringSpeed: 2, flashSpeed: 1.33, scale: 1.085, brightness: 1.38, saturate: 1.18 }
+      { id: 'pure-spark-sacred', label: '聖輝', chance: .15, style: 'a', glow: '255,244,187', hue: 2, speed: 2.25, ringSpeed: 2.43, flashSpeed: 1.76, scale: 1.065, brightness: 1.3, saturate: 1.0 },
+      { id: 'pure-spark-nova', label: '星核', chance: .07, style: 'b', glow: '255,216,118', hue: -6, speed: 1.85, ringSpeed: 2, flashSpeed: 1.33, scale: 1.085, brightness: 1.38, saturate: 1.0 }
     ],
     moon: [
       { id: 'moon-full', label: '滿月', chance: .2, style: 'a', glow: '236,242,255', hue: -6, speed: 3.6, ringSpeed: 3.9, flashSpeed: 2.8, scale: 1.03, brightness: 1.18, saturate: 1.04 },
@@ -179,7 +179,7 @@
     for (const choice of choices) {
       choice.hue = Math.max(-34, Math.min(34, Math.round(choice.hue * 1.9)));
       choice.saturate = PALE.has(choice.id) ? 0.82 : Math.round((1 + (choice.saturate - 1) * 1.9) * 100) / 100;
-      choice.brightness = Math.min(1.3, choice.brightness);
+      choice.brightness = 1 + (Math.min(1.3, choice.brightness) - 1) * 0.4; // 火本身已經曝光得夠亮，再提亮只會變成一片白
     }
   }
 
@@ -380,10 +380,19 @@
     }
   }
 
+  // 稍後再套用一次；這中間火熄了、或換了另一把火，就作廢（不然熄掉的火名會自己跑回來）
+  let latest = null;
+  function applySoon(flame, delays) {
+    latest = flame;
+    delays.forEach((delay) => setTimeout(() => {
+      if (latest === flame && button.classList.contains('lit')) applyVariantUi(flame);
+    }, delay));
+  }
+
   function syncPayload(payload) {
     const flame = payload?.state?.current?.flame || payload?.current?.flame || payload?.flame;
     if (!flame) return;
-    [20, 120, 360].forEach((delay) => setTimeout(() => applyVariantUi(flame), delay));
+    applySoon(flame, [20, 120, 360]);
   }
 
   window.fetch = async (input, init = {}) => {
@@ -396,7 +405,7 @@
         if (body.flame && typeof body.flame === 'object') {
           body.flame = decorateFlame(body.flame);
           nextInit = { ...init, body: JSON.stringify(body) };
-          [0, 90, 280].forEach((delay) => setTimeout(() => applyVariantUi(body.flame), delay));
+          applySoon(body.flame, [0, 90, 280]);
         }
       } catch {
         // Leave unrelated requests untouched.
@@ -409,6 +418,8 @@
   };
 
   new MutationObserver(() => {
-    if (!button.classList.contains('lit')) clearVariantUi();
+    if (button.classList.contains('lit')) return;
+    latest = null;
+    clearVariantUi();
   }).observe(button, { attributes: true, attributeFilter: ['class'] });
 })();

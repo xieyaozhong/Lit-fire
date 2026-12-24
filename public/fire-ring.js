@@ -321,6 +321,6 @@
     return `<svg viewBox="0 0 100 100" class="seal" aria-hidden="true"><circle cx="50" cy="50" r="41" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="5"/>${list.map((angle) => `<path d="M50 1L54 9L50 17L46 9Z" fill="currentColor" transform="rotate(${angle.toFixed(1)} 50 50)"/>`).join('')}</svg>`;
   }
 
-  window.firePassRing = { engrave, seal, age: (flame) => { const text = age(flame); return text ? `，已經${text}` : ''; }, get marks() { return marksNode.children.length; } };
+  window.firePassRing = { engrave, seal, burned: age, age: (flame) => { const text = age(flame); return text ? `，已經${text}` : ''; }, get marks() { return marksNode.children.length; } };
   if (text && live()) text.hidden = false;
 })();

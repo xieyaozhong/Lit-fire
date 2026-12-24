@@ -219,7 +219,9 @@
     const lit = button.classList.contains('lit');
     const type = button.dataset.flameType || '';
     document.documentElement.classList.toggle('fire-lit', lit);
-    if (lit && !wasLit) setTimeout(() => autoBloom(1), 60);
+    const asleep = document.body.classList.contains('asleep');
+    if (asleep) quietUntil = performance.now() + 400; // 還在炭裡的火不放光
+    else if (lit && !wasLit) setTimeout(() => autoBloom(1), 60);
     else if (!lit && wasLit) playSmoke();
     else if (lit && type && type !== litType) setTimeout(() => autoBloom(0.7), 60);
     wasLit = lit;
@@ -243,9 +245,9 @@
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const t = now / 1000;
-    const lit = button.classList.contains('lit');
+    const lit = button.classList.contains('lit') && !document.body.classList.contains('asleep');
     const immersive = document.body.classList.contains('immersive');
-    glow += ((lit ? 1 : 0) - glow) * Math.min(1, dt * (lit ? 1.6 : 0.7));
+    glow += ((lit ? 1 : button.classList.contains('lit') ? 0.22 : 0) - glow) * Math.min(1, dt * (lit ? 1.6 : 0.7));
     colorTimer -= dt;
     if (colorTimer <= 0) {
       readColors();

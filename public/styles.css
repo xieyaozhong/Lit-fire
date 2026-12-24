@@ -426,7 +426,7 @@ body.entering .join-panel > * { opacity: 0 !important; transition-duration: .26s
 .flame-fusion-badge { border-color: rgba(var(--fire-rgb), .6); color: var(--bone); }
 .flame-rarity-badge[hidden], .flame-fusion-badge[hidden] { display: none; }
 .flame-tempo { font-variant-numeric: tabular-nums; }
-#flameDescription { max-width: 23em; margin: 10px auto 0; color: #cfc3b6; font-size: .95rem; line-height: 1.9; text-wrap: pretty; }
+#flameDescription { max-width: 23em; margin: 10px auto 0; color: #cfc3b6; font-size: .95rem; line-height: 1.9; text-wrap: balance; }
 .flame-card.empty #flameDescription { color: var(--ash); }
 .flame-variant-note { max-width: 23em; margin: 8px auto 0; font-size: .88rem; line-height: 1.75; color: rgb(var(--variant-glow, 255, 214, 160)); text-wrap: balance; }
 .flame-variant-note b { font: 600 .95rem/1.6 var(--serif); letter-spacing: .08em; margin-right: .5em; }
@@ -677,10 +677,29 @@ dialog h2 { padding-right: 48px; font-size: 1.44rem; letter-spacing: .12em; line
 body.rite .topbar, body.rite .transfer-panel, body.rite .people-list-wrap, body.rite .pwa-install-card, body.rite .flame-actions, body.rite .flame-lineage { opacity: 0; pointer-events: none; transition: opacity .35s ease; }
 body.rite .flame-card.empty > * { opacity: 0; }
 /* 火在兩支手機之間：只剩火環和一句話 */
-body.passing .app-shell > :not(.hearth), body.passing .immersive-toggle, body.passing .immersive-caption { opacity: 0 !important; pointer-events: none; transition: opacity .3s ease; }
+body.passing .app-shell > :not(.hearth), body.passing .immersive-toggle, body.passing .immersive-caption, body.passing .ignition-text { opacity: 0 !important; pointer-events: none; transition: opacity .3s ease; }
 /* 換火的那一刻：舊的字留一份殘影退場，本尊先藏著換字 */
 .flame-card.leaving { position: absolute; margin: 0; pointer-events: none; }
 .flame-card.swapping { visibility: hidden; }
+/* 醒火：打開 App 的第一下。只剩火環、炭和一句話，點哪裡都行 */
+body.waking .app-shell > :not(.hearth), body.waking .immersive-toggle, body.waking .ignition-text { opacity: 0 !important; pointer-events: none; transition: none; }
+.wake-gate {
+  position: fixed; inset: 0; z-index: 74;
+  display: grid; align-content: start; justify-items: center; gap: 6px;
+  width: 100%; min-height: 0; margin: 0;
+  padding: calc(max(var(--below, 50vh), 34vh) + clamp(18px, 4.5vh, 52px)) 26px calc(24px + env(safe-area-inset-bottom));
+  border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: var(--bone); font: inherit; text-align: center; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.wake-gate strong { font: 600 clamp(1.7rem, 8.6vw, 2.3rem)/1.45 var(--serif); letter-spacing: .1em; text-indent: .1em; --spread: .1em; --puff: 1.07; animation: name-cool 1.7s .15s both cubic-bezier(.2, .55, .3, 1); }
+.wake-gate span { color: #cfc3b6; font-size: .98rem; line-height: 1.7; animation: surface 1s .7s both ease-out; }
+.wake-gate span:empty { display: none; }
+.wake-gate:focus-visible { outline: none; }
+.wake-gate:focus-visible em { text-decoration: underline; text-underline-offset: .4em; text-decoration-thickness: 1px; }
+.wake-gate em { margin-top: 26px; color: rgb(var(--fire-light-rgb)); font: 600 1.12rem/1.7 var(--serif); letter-spacing: .14em; text-indent: .14em; animation: surface 1s 1s both ease-out, wake-breath 2.8s 2s infinite ease-in-out; }
+.wake-gate small { max-width: 19em; color: var(--ash); font-size: .84rem; line-height: 1.75; text-wrap: balance; animation: surface 1s 1.3s both ease-out; }
+@keyframes wake-breath { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
 /* 剛熄滅：先讓煙走完 */
 body.cooling .flame-card > *, body.cooling .ignition-text { opacity: 0; transition: opacity .3s ease; }
 
@@ -743,6 +762,24 @@ body.rite .flame-card.naming.first .rite-first { animation: surface 1.2s 2.1s bo
 .rite-caption.show .rite-path li + li::after { animation: path-run .24s calc(.52s + var(--i) * .24s) both linear; }
 .rite-caption.show .rite-path i { animation: path-lit .7s calc(.74s + var(--i) * .24s) both var(--cool); }
 .rite-caption.show .rite-path b { animation: surface .6s calc(.8s + var(--i) * .24s) both ease-out; }
+/* 火的一生：一開始全部亮著，再從點起它的人開始，一個一個暗下去 */
+.rite-path.fade li + li::after { transform: scaleX(1); transform-origin: 100% 50%; }
+.rite-caption.show .rite-path.fade { animation: surface .7s .3s both ease-out; }
+.rite-caption.show .rite-path.fade li + li::after { animation: path-out .32s calc(1.2s + var(--i) * .32s) both linear; }
+.rite-caption.show .rite-path.fade i { animation: path-cool .9s calc(1.5s + var(--i) * .32s) both ease-out; }
+.rite-caption.show .rite-path.fade b { animation: path-dim .9s calc(1.5s + var(--i) * .32s) both ease-out; }
+@keyframes path-out { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes path-cool { 0% { opacity: 1; filter: none; } 18% { filter: brightness(1.8); } 100% { opacity: .3; filter: grayscale(1) brightness(.7); } }
+@keyframes path-dim { to { color: var(--ash-dim); } }
+.rite-caption.farewell strong { color: #cfc6bd; text-shadow: none; }
+.rite-caption.farewell.show strong { animation: name-ash 2.6s .2s both ease-out; }
+.rite-caption.farewell small { color: var(--ash); font: 500 .92rem/1.7 var(--sans); letter-spacing: 0; }
+@keyframes name-ash {
+  0% { opacity: 0; color: #fffbea; text-shadow: 0 0 5px #ffeebf, 0 0 34px rgb(var(--fire-rgb)); }
+  22% { opacity: 1; color: #fff1d2; }
+  60% { color: #cfa58a; text-shadow: 0 0 20px rgba(190, 70, 40, .5); }
+  100% { color: #b9b0a8; text-shadow: none; }
+}
 /* 兩雙手往中間會合 */
 .rite-path.meet li:nth-child(3)::after { transform-origin: 100% 50%; background: linear-gradient(270deg, rgba(var(--fire-rgb), .5), rgb(var(--fire-light-rgb))); }
 .rite-path.meet li + li { --i: 1 !important; }

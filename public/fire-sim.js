@@ -12,6 +12,7 @@
   const VEL_RES = 128; // 空氣流動的格數
   const HEAT_RES = 512; // 熱與煙的格數：越細，火舌的摺子越清楚
   const SRC_RES = 256; // 火種
+  const SOFT_RES = 128; // 火舌裡外的深淺
   const GLOW_RES = 64; // 光暈
   const SPARK_SIDE = 32; // 火星最多 32×32 顆
   const MAX_SPARKS = SPARK_SIDE * SPARK_SIDE;
@@ -43,10 +44,11 @@
   const COLORS = `
       uniform vec3 uWhite, uLight, uPrimary, uSecondary, uDark;
       vec3 ramp(float t) {
-        vec3 c = mix(uDark, uSecondary, smoothstep(.02, .24, t));
-        c = mix(c, uPrimary, smoothstep(.2, .5, t));
-        c = mix(c, uLight, smoothstep(.46, .8, t));
-        return mix(c, uWhite, smoothstep(.76, 1., t));
+        // 暗的地方多留一點次色：淡黃、淡藍的火直接變暗會像泥土色
+        vec3 c = mix(uDark, uSecondary, smoothstep(.02, .2, t));
+        c = mix(c, uPrimary, smoothstep(.23, .56, t));
+        c = mix(c, uLight, smoothstep(.52, .83, t));
+        return mix(c, uWhite, smoothstep(.78, 1., t));
       }`;
 
   // 場景共用：p 是以火環中心為原點、火環半徑為 1 的座標（y 向上）
@@ -238,23 +240,26 @@
       }`,
     // 火身：依溫度上色
     flame: `${HEAD}
-      uniform sampler2D uHeat, uGlow;
+      uniform sampler2D uHeat, uGlow, uSoft;
       uniform vec2 uTexel;
       uniform vec3 uRootColor;
       uniform vec3 uTwo[5]; // 融合火的第二套顏色（白熱、亮、主、次、暗）
       uniform float uDuo;
       uniform float uTime, uSpan, uDetail, uGlowGain, uSmokeGain, uExposure, uBaseY, uHueSpeed, uHueScale, uFill, uSkin, uRoot, uRootGain, uStrand, uMist;
       uniform vec3 uThick; // 薄處的亮度、厚處的亮度、多厚算厚
+      uniform vec4 uShade; // 火舌邊緣、裡面的亮度；底光、熱光
+      uniform vec3 uTone; // 曝光、飽和、總亮度
       uniform int uMode; // 0 一般、1 黑火、2 虹焰
       ${NOISE}
       ${COLORS}
       vec3 ramp2(float t) {
-        vec3 c = mix(uTwo[4], uTwo[3], smoothstep(.02, .24, t));
-        c = mix(c, uTwo[2], smoothstep(.2, .5, t));
-        c = mix(c, uTwo[1], smoothstep(.46, .8, t));
-        return mix(c, uTwo[0], smoothstep(.76, 1., t));
+        vec3 c = mix(uTwo[4], uTwo[3], smoothstep(.02, .2, t));
+        c = mix(c, uTwo[2], smoothstep(.23, .56, t));
+        c = mix(c, uTwo[1], smoothstep(.52, .83, t));
+        return mix(c, uTwo[0], smoothstep(.78, 1., t));
       }
-      vec3 hue(float h) { return clamp(abs(fract(h + vec3(0., .667, .333)) * 6. - 3.) - 1., 0., 1.); }
+      // 圓滑的光譜：相鄰的顏色互相滲過去，沒有生硬的色帶
+      vec3 spectrum(float h) { return .5 + .5 * cos(6.28318 * (h - vec3(0., .33, .67))); }
       void main() {
         // 往上流的細碎亂流：補上格子解析不到的細紋
         float up = clamp((uv.y - uBaseY) * 2.2, 0., 1.);
@@ -295,13 +300,19 @@
         } else {
           // 厚薄：火的中間疊得厚，看起來亮而黃；邊緣與扯開的薄片又暗又紅、透得過去
           float thick = smoothstep(.04, uThick.z, glow);
-          float level = clamp(T * uExposure * mix(uThick.x, uThick.y, thick), 0., 1.);
+          // 每一股火舌自己也有裡外：越靠近邊緣越暗越紅，往裡一路亮上去（不然整片同一個顏色，像剪紙）
+          float inside = smoothstep(.34, .96, texture(uSoft, p).r / max(h.r, .07));
+          float level = clamp(T * uExposure * mix(uThick.x, uThick.y, thick) * mix(uShade.x, uShade.y, inside), 0., 1.);
           vec3 c = mix(ramp(level), ramp2(level), duo);
           if (uMode == 2) {
-            vec3 band = mix(hue((uv.y - uBaseY) * uHueScale - uTime * uHueSpeed), vec3(1.), .14);
-            c = mix(band * (.5 + .7 * T), vec3(1.), smoothstep(.7, 1.05, T) * .8);
+            float drift = (uv.y - uBaseY) * uHueScale - uTime * uHueSpeed + (texture(uSoft, p).r - .4) * .16;
+            vec3 band = spectrum(drift);
+            c = mix(band * (.55 + .6 * level), mix(band, vec3(1.), .82), smoothstep(.55, 1., level));
           }
-          color = c * body * (.74 + .5 * T) * uFill + c * skin * body * uSkin;
+          // 像底片曝光：亮的地方往白熱靠，不會整塊死在同一個顏色
+          color = c * body * (uShade.z + uShade.w * level * level) * uFill + c * skin * body * uSkin;
+          color = 1. - exp(-color * uTone.x);
+          color = max(mix(vec3(dot(color, vec3(.3, .59, .11))), color, uTone.y), 0.) * uTone.z; // 曝光會讓顏色變淡，補回來
           color += uRootColor * (1. - smoothstep(uBaseY, uBaseY + .13, uv.y)) * (skin * .9 + body * .25) * uRootGain;
           cover = body * (.3 + .55 * T) * min(uFill, 1.);
           color += (uMode == 2 ? c * .6 : main1) * glow * uGlowGain * (1. - body * .6);
@@ -324,53 +335,73 @@
         c.rgb = min(c.rgb, 1.);
         o = vec4(c.rgb, clamp(max(c.a, max(c.r, max(c.g, c.b))), 0., 1.));
       }`,
-    // 炭床：火環底下盛著一堆炭，縫隙裡透出火光。火越旺越紅，火熄了慢慢冷成灰
+    // 炭床：火環底下盛著一堆炭。燒過的木炭會裂成一格一格，火從裂縫裡透出來；頂面積一層灰。
+    // 火越旺越紅，火熄了慢慢冷成灰
     bed: `${HEAD}
       uniform float uTime, uBaseY, uSpan, uEmber, uShow, uFire, uCold;
       ${NOISE}
       ${COLORS}
-      const float CELL = 5.4;
-      const float SQUASH = 1.4; // 從斜上方看，壓扁
-      // 一層炭：遮罩、法線 x、法線 y、編號
-      vec4 coal(vec2 p, vec2 shift, float drop) {
+      const float CELL = 5.;
+      const float SQUASH = 1.42; // 從斜上方看，壓扁
+      // 一層炭：遮罩、編號；q 是炭塊自己的座標（x 順著木紋）、n 是切面的方向
+      vec2 coal(vec2 p, vec2 shift, float drop, out vec2 q, out vec2 n) {
         vec2 g = vec2(p.x, p.y * SQUASH) * CELL + shift;
         vec2 ip = floor(g), fp = fract(g);
         float near = 9.;
         vec2 id = vec2(0.), to = vec2(0.);
         for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-          vec2 n = vec2(float(x), float(y));
-          vec2 r = n + .5 + (hash2(ip + n + shift) - .5) * .66 - fp;
+          vec2 c = vec2(float(x), float(y));
+          vec2 r = c + .5 + (hash2(ip + c + shift) - .5) * .6 - fp;
           float d = dot(r, r);
-          if (d < near) { near = d; id = ip + n; to = r; }
+          if (d < near) { near = d; id = ip + c; to = r; }
         }
         float h = hash(id + shift + 3.);
         vec2 at = (g + to - shift) / CELL;
         at.y /= SQUASH;
         // 中間高、兩旁低的一堆
         float keep = step(at.y, .05 - drop - at.x * at.x * .16 + (h - .5) * .05);
-        float turn = h * 6.28;
-        vec2 q = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * to;
-        q.x *= .8 + .34 * hash(id + 7.);
-        float rough = fbm(g * 2.2 + h * 20.);
-        // 不規則、帶一點切面的炭塊
-        float shape = max(length(q), max(abs(q.x + q.y * .5), abs(q.y - q.x * .4)) * 1.06) + (rough - .5) * .3;
-        float size = .5 + .1 * h;
-        return vec4(smoothstep(size, size - .06, shape) * keep, -to / size, h);
+        float turn = (h - .5) * 2.6 + (hash(id + 21.) < .3 ? 1.5 : 0.);
+        mat2 m = mat2(cos(turn), -sin(turn), sin(turn), cos(turn));
+        q = m * -to / (.55 + .1 * h);
+        q.x *= .78 + .3 * hash(id + 7.);
+        // 八個面的木炭塊：離哪一面近，就朝那一面傾
+        vec4 s = vec4(q.x * .86, q.y * 1.1, dot(q, vec2(.62, .8)), dot(q, vec2(.72, -.68)));
+        vec4 k = abs(s);
+        float side = max(max(k.x, k.y), max(k.z, k.w));
+        vec2 dir = side == k.x ? vec2(sign(s.x), 0.) : side == k.y ? vec2(0., sign(s.y)) : side == k.z ? vec2(.62, .8) * sign(s.z) : vec2(.72, -.68) * sign(s.w);
+        vec2 tilt = (hash2(id + 13.) - .5) * .7;
+        n = (mix(tilt, dir * 1.15, smoothstep(.5, .62, side)) * m); // 轉回畫面的方向
+        float rough = vnoise(q * 3.1 + h * 40.) * .6 + vnoise(q * 9. + h * 17.) * .4;
+        return vec2(smoothstep(1., .95, side + (rough - .5) * .3) * keep, h);
       }
-      vec3 shade(vec2 p, vec4 c, float ember, float middle) {
-        float grain = fbm(p * 23. + c.w * 20.), fine = fbm(p * 47. + c.w * 9.);
-        vec2 slope = c.yz + (vec2(grain, fbm(p * 21. + 9.)) - .5) * 1.1;
-        vec3 n = normalize(vec3(slope, .62));
-        // 光從上方的火打下來
-        float key = max(dot(n, normalize(vec3(-p.x * 1.4, .85, .45))), 0.);
-        float ash = smoothstep(.1, .75, n.y) * smoothstep(.42, .66, fine) * mix(.3, 1., uCold);
-        vec3 stone = mix(vec3(.036, .032, .036) * (.4 + 1.2 * grain), vec3(.25, .235, .24), ash * .62);
-        vec3 color = stone * (.16 + .7 * key) * (1. + 1.1 * uCold) + stone * uPrimary * uFire * key * (2.4 + 3.4 * middle);
-        // 燒紅的斑：靠下、靠縫隙的地方最紅
-        float under = smoothstep(.35, -.75, c.z);
-        float spot = smoothstep(.42, .8, fbm(p * 11. + vec2(c.w * 9., -uTime * .13)) + ember * .22);
-        float hot = ember * (.06 + .62 * spot + .5 * under * grain) * (1. - ash * .6);
-        return color + ramp(.06 + .56 * hot) * pow(hot, 1.25) * 1.7;
+      vec3 shade(vec2 p, float id, vec2 q, vec2 slope, float ember, float middle) {
+        float grain = vnoise(vec2(q.x * 2.4 + id * 31., q.y * 15.)), fine = vnoise(vec2(q.x * 9., q.y * 34.) + id * 53.);
+        // 燒裂的格子：順著木紋長、橫著短
+        vec2 w = q * vec2(2.3, 3.5) + (vec2(vnoise(q * 2.7 + id * 11.), vnoise(q * 2.7 + id * 19. + 4.)) - .5) * 1.1 + id * 7.;
+        float row = floor(w.y);
+        w.x += hash(vec2(row, floor(id * 97.)));
+        vec2 f = fract(w), gap = min(f, 1. - f) / vec2(2.3, 3.5);
+        float slit = min(gap.x, gap.y), block = hash(vec2(floor(w.x), row) + id);
+        float open = smoothstep(.35, .75, vnoise(q * 1.7 + id * 23.) + .25 * vnoise(q * 6. + id * 5.)); // 不是每一道都裂開
+        float crack = smoothstep(.034, .006, slit) * (.25 + .75 * open);
+        vec3 n = normalize(vec3(slope + (vec2(fine, grain) - .5) * .5 + (vec2(block, fract(block * 7.)) - .5) * .35, .8));
+        vec3 sun = normalize(vec3(-p.x * 1.3, .95, .55)); // 光從上方的火打下來
+        float key = max(dot(n, sun), 0.);
+        float shine = pow(max(dot(n, normalize(sun + vec3(0., 0., 1.))), 0.), 22.);
+        float dust = fbm(p * 13. + id * 9.) * .65 + fine * .35;
+        float ash = smoothstep(.1, .62, n.y) * smoothstep(.44, .72, dust) * mix(.28, 1., uCold) * (1. - crack);
+        vec3 stone = mix(vec3(.034, .03, .033) * (.55 + .9 * grain) * (.75 + .5 * block), vec3(.27, .255, .26), ash * .6) * (1. - .75 * crack);
+        vec3 glowing = mix(uPrimary, uLight, .3) * uFire * (1.5 + 3.3 * middle);
+        vec3 color = stone * (.2 + .75 * key) * (1. + 1.1 * uCold) + stone * glowing * key * 1.9;
+        color += glowing * shine * .05 * (.4 + grain) * (1. - ash);
+        // 火在炭裡慢慢走：有的地方亮、有的地方暗
+        float walk = fbm(p * 7. + vec2(id * 9., -uTime * .11));
+        float spot = smoothstep(.4, .74, walk + ember * .2);
+        float under = smoothstep(.3, -.8, slope.y);
+        float slitHot = crack * (.1 + .62 * spot + .22 * under);
+        float faceHot = (spot * spot * (.16 + .5 * grain) + under * .18) * (1. - ash * .7);
+        float hot = min(ember * (slitHot + faceHot), .68);
+        return color + ramp(.06 + .82 * hot) * pow(hot, 1.15) * 1.9;
       }
       void main() {
         vec2 p = (uv - vec2(.5, uBaseY)) * uSpan;
@@ -378,18 +409,20 @@
         if (p.y > .16 || ring > 1.) { o = vec4(0.); return; }
         float middle = exp(-p.x * p.x * 4.2);
         // 每塊炭各自忽明忽暗
-        float wide = uEmber * (.3 + .8 * middle);
-        vec4 a = coal(p, vec2(3.7, 11.2), .035), b = coal(p, vec2(0.), 0.);
-        float breathA = .35 + .65 * vnoise(vec2(a.w * 40., uTime * (.4 + .5 * a.w)));
-        float breathB = .3 + .7 * vnoise(vec2(b.w * 40. + 7., uTime * (.35 + .5 * b.w)));
+        float wide = uEmber * (.34 + .8 * middle);
+        vec2 qa, na, qb, nb, q0, n0;
+        vec2 a = coal(p, vec2(3.7, 11.2), .035, qa, na), b = coal(p, vec2(0.), 0., qb, nb);
+        float breathA = .35 + .65 * vnoise(vec2(a.y * 40., uTime * (.4 + .5 * a.y)));
+        float breathB = .35 + .65 * vnoise(vec2(b.y * 40. + 7., uTime * (.35 + .5 * b.y)));
         // 最底下：炭與炭之間透出來的火光
         float fill = smoothstep(.0, -.05, p.y + p.x * p.x * .16);
-        float deep = wide * (.45 + .75 * fbm(vec2(p.x * 7., p.y * 9. - uTime * .22)));
-        vec3 color = vec3(.012, .009, .011) + ramp(.08 + .46 * deep) * pow(deep, 1.35) * 1.15;
-        color = mix(color, shade(p, a, wide * breathA, middle) * .8, a.x);
-        // 上層炭壓在下層上的影子
-        color *= 1. - .45 * smoothstep(.0, 1., coal(p + vec2(.012, .03), vec2(0.), 0.).x) * (1. - b.x);
-        color = mix(color, shade(p, b, wide * breathB, middle), b.x);
+        float deep = wide * (.4 + .8 * fbm(vec2(p.x * 7., p.y * 9. - uTime * .22)));
+        vec3 color = vec3(.012, .009, .011) + ramp(.08 + .5 * deep) * pow(deep, 1.3) * 1.25;
+        if (b.x < .99) { // 被上層蓋住的就不必算
+          if (a.x > .01) color = mix(color, shade(p, a.y, qa, na, wide * breathA, middle) * .72, a.x);
+          color *= 1. - .55 * coal(p + vec2(.014, .034), vec2(0.), 0., q0, n0).x; // 上層炭壓在下層上的影子
+        }
+        if (b.x > .01) color = mix(color, shade(p, b.y, qb, nb, wide * breathB, middle), b.x);
         float cover = max(max(a.x, b.x), fill);
         color *= mix(.12, 1., smoothstep(-.4, -.1, p.y)) * smoothstep(1., .93, ring);
         o = vec4(max(color, 0.), 1.) * cover * smoothstep(1., .985, ring) * uShow;
@@ -763,8 +796,11 @@
     let div;
     let curl;
     let glow;
+    let soft;
     let spark;
     let film = null;
+    let coals = null; // 炭床變化慢，隔幾格才重畫一次
+    let coalsAt = -1;
     let quadArray;
     let spotBuffer;
     let spotArray;
@@ -779,11 +815,13 @@
       prs = pair(VEL_RES);
       heat = pair(HEAT_RES);
       glow = pair(GLOW_RES);
+      soft = pair(SOFT_RES);
       src = target(SRC_RES);
       div = target(VEL_RES);
       curl = target(VEL_RES);
       spark = pair(SPARK_SIDE, 2);
       film = null;
+      coals = null;
       quadArray = gl.createVertexArray();
       gl.bindVertexArray(quadArray);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -965,9 +1003,10 @@
       reset() {
         if (lost) return;
         gl.clearColor(0, 0, 0, 0);
-        [vel, prs, heat, glow, spark].forEach((item) => item.clear());
+        [vel, prs, heat, glow, soft, spark].forEach((item) => item.clear());
         born = 0;
         sparkUntil = 0;
+        coalsAt = -1;
       },
       /** 往前燒一格並畫到 canvas。 */
       frame({ size, dt, time, colors, second: other = null, up = [0, 1], wind = [0, 0], pokes = [], params: p, bed = null, scene = null, span = 2.6, render = true }) {
@@ -1080,6 +1119,17 @@
         // 光暈
         let u = use('copy');
         bindTexture(u, 'uTex', 0, heat.read.texture);
+        blit(soft.write);
+        soft.swap();
+        u = use('blur');
+        for (const [x, y] of [[1, 0], [0, 1]]) {
+          bindTexture(u, 'uTex', 0, soft.read.texture);
+          gl.uniform2f(u.uStep, x / SOFT_RES, y / SOFT_RES);
+          blit(soft.write);
+          soft.swap();
+        }
+        u = use('copy');
+        bindTexture(u, 'uTex', 0, soft.read.texture);
         blit(glow.write);
         glow.swap();
         u = use('blur');
@@ -1098,6 +1148,22 @@
           }
           film = target(canvas.width);
         }
+        const bedded = bed && bed.show > 0.003;
+        if (bedded) {
+          if (coals && coals.size !== canvas.width) {
+            gl.deleteFramebuffer(coals.buffer);
+            gl.deleteTexture(coals.texture);
+            coals = null;
+          }
+          if (!coals || Math.abs(time - coalsAt) > 0.045) {
+            coalsAt = time;
+            coals ||= target(canvas.width);
+            u = use('bed');
+            setColors(u, bed.colors || colors);
+            setValues(u, { uTime: time % 1000, uSpan: span, uBaseY: p.baseY, uShow: bed.show, uEmber: bed.ember, uFire: bed.fire, uCold: bed.cold });
+            blit(coals);
+          }
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, film.buffer);
         gl.viewport(0, 0, film.size, film.size);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1110,15 +1176,15 @@
           setValues(u, { ...shared, uShow: scene.show, ...scene.values });
           blit(film);
         }
-        if (bed && bed.show > 0.003) {
-          u = use('bed');
-          setColors(u, bed.colors || colors);
-          setValues(u, { ...shared, uShow: bed.show, uEmber: bed.ember, uFire: bed.fire, uCold: bed.cold });
+        if (bedded) {
+          u = use('copy');
+          bindTexture(u, 'uTex', 0, coals.texture);
           blit(film);
         }
         u = use('flame');
         bindTexture(u, 'uHeat', 0, heat.read.texture);
         bindTexture(u, 'uGlow', 1, glow.read.texture);
+        bindTexture(u, 'uSoft', 2, soft.read.texture);
         setColors(u, colors);
         if (other) {
           [other.white, other.light, other.primary, other.secondary, other.dark].forEach((rgb, i) => {
@@ -1130,7 +1196,7 @@
         setValues(u, {
           ...shared, uDuo: other ? 1 : 0, uTexel: [texelH, texelH], uDetail: p.detail, uGlowGain: p.glow, uSmokeGain: p.smoke, uExposure: p.exposure,
           uHueSpeed: p.hueSpeed, uHueScale: p.hueScale, uFill: p.fill, uSkin: p.skin, uRoot: p.root, uRootGain: p.rootGain,
-          uRootColor: p.rootColor, uStrand: p.strand, uMist: p.mist, uThick: p.thick
+          uRootColor: p.rootColor, uStrand: p.strand, uMist: p.mist, uThick: p.thick, uShade: p.shade, uTone: p.tone
         });
         blit(film);
         if (sparking) {

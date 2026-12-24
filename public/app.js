@@ -160,6 +160,45 @@ function setJoinMessage(message, isError = false) {
   elements.joinMessage.style.color = isError ? '#ffb3c2' : '#caffdf';
 }
 
+// ---------- 手上的火記在這支手機裡：關掉 App 再打開，火還在 ----------
+const KEEP_FLAME = 'firePassFlame';
+function keepFlame(flame) {
+  try {
+    if (flame) localStorage.setItem(KEEP_FLAME, JSON.stringify(flame));
+    else localStorage.removeItem(KEEP_FLAME);
+  } catch {
+    // 不能存就只在這次開著的時候有火
+  }
+}
+function keptFlame() {
+  try {
+    const flame = JSON.parse(localStorage.getItem(KEEP_FLAME) || 'null');
+    return flame && Array.isArray(flame.colors) ? flame : null;
+  } catch {
+    return null;
+  }
+}
+// 同一個瀏覽器開了兩個分頁時，火只在其中一個手上，不會變成兩把
+const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('fire-pass') : null;
+tabs?.addEventListener('message', (event) => {
+  if (event.data === 'who-has-fire' && state.flame) tabs.postMessage('i-have-fire');
+});
+window.addEventListener('pagehide', () => tabs?.close()); // 正在關掉的分頁不算
+function heldInAnotherTab() {
+  if (!tabs) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const hear = (event) => { if (event.data === 'i-have-fire') finish(true); };
+    const timer = setTimeout(() => finish(false), 220);
+    function finish(held) {
+      clearTimeout(timer);
+      tabs.removeEventListener('message', hear);
+      resolve(held);
+    }
+    tabs.addEventListener('message', hear);
+    tabs.postMessage('who-has-fire');
+  });
+}
+
 async function api(path, options = {}) {
   const { timeout = 12000, ...fetchOptions } = options;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -243,7 +282,13 @@ async function joinRoom(kind = 'open', { auto = false } = {}) {
       carriedFlame = null;
     }
     const joinBody = kind === 'open' ? { name, mode: 'open' } : { name, roomCode: requestedRoom };
-    if (carriedFlame && Array.isArray(carriedFlame.colors)) joinBody.flame = carriedFlame;
+    if (!Array.isArray(carriedFlame?.colors)) {
+      // 上次關掉 App 時手上的火
+      carriedFlame = keptFlame();
+      if (carriedFlame && (await heldInAnotherTab())) carriedFlame = null;
+      if (!carriedFlame) document.body.classList.remove('asleep');
+    }
+    if (carriedFlame) joinBody.flame = carriedFlame;
     const data = await api('/api/join', {
       method: 'POST',
       timeout: 45000,
@@ -255,8 +300,9 @@ async function joinRoom(kind = 'open', { auto = false } = {}) {
     document.body.classList.add('entering');
     await new Promise((resolve) => setTimeout(resolve, 240));
     enterExperience(data);
+    setTimeout(wakeFlame, 650);
     setJoinMessage('');
-    showToast(state.mode === 'open' ? '已連線，碰一下身邊的手機就能傳火' : `已進入私人房間 ${state.roomCode}`);
+    if (!document.body.classList.contains('waking')) showToast(state.mode === 'open' ? '已連線，碰一下身邊的手機就能傳火' : `已進入私人房間 ${state.roomCode}`);
     return true;
   } catch (error) {
     setJoinMessage(error.message, true);
@@ -410,6 +456,7 @@ function applyServerState(serverState, initial = false) {
         state.ignoreEmptyServerUntil = 0;
         renderFlame(state.flame, !initial);
       } else {
+        keepFlame(null);
         resetFlameUi(false);
       }
     }
@@ -702,6 +749,7 @@ function renderFlame(flame, celebrate = false) {
     });
   }
 
+  keepFlame(flame);
   announceFlame(flame);
 }
 
@@ -718,6 +766,7 @@ async function resetFlame(sendToServer = true) {
   state.finalizeTimer = null;
   state.flame = null;
   state.tapTimes = [];
+  keepFlame(null);
   clearFlameVisuals();
   resetFlameUi();
   syncAutoRole(false);
@@ -847,8 +896,9 @@ async function activateMotionFrom(permissionPromise, { announce = false } = {}) 
     elements.motionStatus.textContent = '此裝置不支援';
     elements.motionHint.textContent = '仍可兩人同時按「模擬碰撞」來傳火。';
   } else if (motionNeedsPermission()) {
-    elements.motionStatus.textContent = '權限未開啟';
-    elements.motionHint.textContent = '請再按一次「啟用動作感測」並選擇允許；或兩人同時按「模擬碰撞」。';
+    // 選過「不允許」之後，iPhone 在這次開啟期間不會再問
+    elements.motionStatus.textContent = '沒有取得權限';
+    elements.motionHint.textContent = '把 App 完全關掉再打開，iPhone 問的時候選「允許」；或兩人同時按「模擬碰撞」。';
   }
   return granted;
 }
@@ -867,11 +917,31 @@ function startMotion(announce = true) {
   if (announce) showToast('動作感測已啟用');
 }
 
+// 自己按「關閉」的人，下次打開就不再自動開
+const MOTION_CHOICE = 'firePassMotion';
+function motionTurnedOff() {
+  try {
+    return localStorage.getItem(MOTION_CHOICE) === 'off';
+  } catch {
+    return false;
+  }
+}
+function rememberMotion(off) {
+  try {
+    if (off) localStorage.setItem(MOTION_CHOICE, 'off');
+    else localStorage.removeItem(MOTION_CHOICE);
+  } catch {
+    // 記不住就每次都自動開
+  }
+}
+
 async function enableMotion() {
   if (state.motionEnabled) {
+    rememberMotion(true);
     disableMotion();
     return;
   }
+  rememberMotion(false);
   const permission = requestMotionAccess();
   const granted = await activateMotionFrom(permission, { announce: true });
   if (!granted) showToast(typeof DeviceMotionEvent === 'undefined' ? '此瀏覽器無法使用動作感測' : '沒有取得動作感測權限');
@@ -917,6 +987,67 @@ function handleDeviceMotion(event) {
     triggerBump(strength);
   }
 }
+
+// ---------- 醒火：打開 App 的第一下 ----------
+// iPhone 規定手指碰過畫面，網頁才能問「動作與方向」。與其叫人去找按鈕，就把這一下做成叫醒炭火：
+// 點一下，火從炭裡醒來，碰撞感測（和聲音）也同時打開。Android 不必問，連上就自己醒、自己打開。
+const wakeGate = $('#wakeGate');
+
+/** 不打擾地問：這次開著的期間答過的話，iPhone 會直接回答；還沒答過就會拒絕，要等手指碰到畫面。 */
+async function motionPermission() {
+  if (!motionNeedsPermission()) return 'granted';
+  try {
+    return (await DeviceMotionEvent.requestPermission()) === 'granted' ? 'granted' : 'denied';
+  } catch {
+    return 'ask';
+  }
+}
+
+async function autoMotion({ quiet = false } = {}) {
+  if (motionTurnedOff() || typeof DeviceMotionEvent === 'undefined') return closeWakeGate();
+  // 重新整理、更新之後不擋畫面，先靜靜地問
+  if (motionNeedsPermission() && !quiet) document.body.classList.add('waking');
+  const answer = (await within(motionPermission(), 900)) || 'ask';
+  if (answer === 'ask') return openWakeGate();
+  closeWakeGate();
+  return activateMotionFrom(Promise.resolve(answer === 'granted'));
+}
+
+function openWakeGate() {
+  const flame = document.body.classList.contains('asleep') ? keptFlame() : null;
+  const place = () => wakeGate.style.setProperty('--below', `${Math.round(elements.ignitionButton.getBoundingClientRect().bottom + 2)}px`);
+  $('#wakeTitle').textContent = flame ? '火還在炭裡' : '炭還是熱的';
+  const tell = () => { $('#wakeFlame').textContent = flame ? `「${flame.name || '火'}」${window.firePassRing?.age(flame) || ''}` : ''; };
+  tell();
+  if (document.readyState !== 'complete') window.addEventListener('DOMContentLoaded', tell, { once: true }); // 燒了多久由 fire-ring.js 算，它比較晚載入
+  window.scrollTo(0, 0);
+  document.body.classList.add('waking');
+  wakeGate.hidden = false;
+  place();
+  window.addEventListener('resize', place, { passive: true });
+  wakeGate.focus({ preventScroll: true });
+}
+
+function closeWakeGate() {
+  document.body.classList.remove('waking');
+  wakeGate.hidden = true;
+  wakeFlame();
+}
+
+/** 火從炭裡醒來：要連上了，而且（在 iPhone 上）已經被點過。 */
+function wakeFlame() {
+  const asleep = document.body.classList.contains('asleep');
+  if (!asleep || !state.roomCode || document.body.classList.contains('waking')) return;
+  document.body.classList.remove('asleep');
+  if (state.flame) window.dispatchEvent(new CustomEvent('firepass:wake', { detail: { flame: state.flame } }));
+}
+
+wakeGate.addEventListener('click', () => {
+  const permission = requestMotionAccess(); // 一定要在點擊的當下問
+  window.firePassHearth?.tap(1.4);
+  closeWakeGate();
+  activateMotionFrom(permission, { announce: true });
+});
 
 async function triggerBump(strength = 12) {
   if (!state.roomCode || !state.deviceId) return;
@@ -1418,14 +1549,21 @@ async function forceUpdate(button) {
 /** 一次點擊完成：連線＋要求動作感測權限（iPhone 必須在點擊當下要求）。 */
 function startFromTap(kind) {
   window.firePassHearth?.tap(1.2); // 按下去的同時，炭火醒過來
-  const permission = requestMotionAccess();
+  const permission = motionTurnedOff() ? null : requestMotionAccess();
   joinRoom(kind).then((joined) => {
-    if (joined) activateMotionFrom(permission, { announce: true });
+    if (joined && permission) activateMotionFrom(permission, { announce: true });
   });
 }
 
 function initialize() {
   const savedName = localStorage.getItem('firePassingName');
+  let reloaded = false; // 更新或換圖示後的重新整理：火直接接著燒
+  try {
+    reloaded = Boolean(sessionStorage.getItem('firePassCarryFlame') || sessionStorage.getItem('firePassUpdated'));
+  } catch {
+    reloaded = false;
+  }
+  if (keptFlame() && !reloaded) document.body.classList.add('asleep');
   if (savedName) elements.nameInput.value = savedName;
   const roomFromUrl = new URL(window.location.href).searchParams.get('room');
   const privateRoom = roomFromUrl ? roomFromUrl.toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, '').slice(0, 5) : '';
@@ -1444,13 +1582,12 @@ function initialize() {
   setRole('receive', { quiet: true });
   disableMotion();
 
-  // 回訪的旅人直接自動連線；Android 會同時開啟碰撞感測，iPhone 只需再按一次「啟用動作感測」。
+  // 回訪的旅人直接自動連線，碰撞感測也自動打開（iPhone 要先碰一下畫面，見「醒火」）
   if (savedName) {
+    autoMotion({ quiet: reloaded });
     const connect = async (tries) => {
       const joined = await joinRoom(privateRoom.length === 5 ? 'room' : 'open', { auto: true });
-      if (joined) {
-        if (!motionNeedsPermission()) activateMotionFrom(requestMotionAccess());
-      } else if (tries > 1 && !state.roomCode) {
+      if (!joined && tries > 1 && !state.roomCode) {
         setJoinMessage('伺服器還在醒來，馬上再試一次…');
         setTimeout(() => { if (!state.roomCode && !elements.createRoomButton.disabled) connect(tries - 1); }, 4000);
       }

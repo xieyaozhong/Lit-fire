@@ -200,7 +200,8 @@
       last = 0;
       return;
     }
-    const lit = button.classList.contains('lit');
+    const asleep = document.body.classList.contains('asleep') || document.body.classList.contains('waking');
+    const lit = button.classList.contains('lit') && !asleep; // 還沒醒的火只是一盆有顏色的炭
     if (lit !== lastLit) {
       lastLit = lit;
       wake = time + 5200;
@@ -246,7 +247,7 @@
           ...env, gain: hearth.gain, colors: pair ? pair[0] : colors, colorsB: pair ? pair[1] : null, duoFlip: flip
         });
       } else {
-        engine.idle(ctx, { ...env, gather: hearth.gather, marks: hearth.marks, stoke });
+        engine.idle(ctx, { ...env, gather: hearth.gather, marks: hearth.marks, stoke, colors: asleep ? colors : null });
       }
       pokes = [];
       return;
