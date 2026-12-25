@@ -335,8 +335,9 @@
       uniform vec4 uHair; // 細絲多明顯、橫的多細、直的多細、邊緣散開多少
       uniform vec3 uMix; // 兩批細絲的比重、各自的位置
       uniform float uFine;
+      uniform vec3 uRound; // 細絲從哪裡往外放射（畫布座標）、繞一圈排幾張紋理（0 是一般由下往上的火）
       uniform vec2 uTip; // 越往上顏色越往外焰靠：從多高開始、多少
-      uniform vec3 uRootColor;
+      uniform vec3 uRootColor, uHalo; // uHalo：光暈的顏色
       uniform float uDuo;
       uniform float uTime, uSpan, uPixels, uGlowGain, uSmokeGain, uExposure, uBaseY, uHueSpeed, uHueScale, uFill, uSkin, uRoot, uRootGain, uMist, uVeil, uAura;
       uniform vec2 uShift; // 手機傾斜時前後層錯開多少
@@ -356,18 +357,40 @@
         vec2 a = w0 + w1, b = w2 + w3, p = (i - .5 + w1 / a) / ${WAY_RES}., q = (i + 1.5 + w3 / b) / ${WAY_RES}.;
         return (texture(map, p) * a.x + texture(map, vec2(q.x, p.y)) * b.x) * a.y + (texture(map, vec2(p.x, q.y)) * a.x + texture(map, q) * b.x) * b.y;
       }
+      /** 細絲在紋理上的位置，和它在畫面上變化得多快。一般的火絲是直的；有中心的火（太陽、星星、展翅的鳥），絲從中心往外放射。 */
+      vec2 lay(vec2 p, out vec2 dx, out vec2 dy) {
+        vec2 at;
+        if (uRound.z < .5) {
+          at = p * uHair.yz;
+          dx = dFdx(at);
+          dy = dFdy(at);
+          return at;
+        }
+        vec2 q = p - uRound.xy + 1e-5; // 正中央沒有角度可算，避開
+        at = vec2(atan(q.x, -q.y) / 6.28318, length(q) * uHair.z);
+        dx = dFdx(at);
+        dy = dFdy(at);
+        dx.x -= floor(dx.x + .5); // 繞完一圈接回來的地方，不要當成突然跳了一大段
+        dy.x -= floor(dy.x + .5);
+        at.x *= uRound.z;
+        dx.x *= uRound.z;
+        dy.x *= uRound.z;
+        return at;
+      }
       /** 一層火的細絲：貼在空氣上，跟著氣流一起被拉長、捲起來。x 是大一點的摺子、y 是一根一根的絲（中間值 0）。 */
       vec2 threads(vec4 way, float seed) {
-        vec2 a = (uv - way.xy) * uHair.yz + vec2(seed * 1.37 + uMix.y, seed * .71), b = (uv - way.zw) * uHair.yz + vec2(seed * 1.37 + uMix.z, seed * .71 + .5);
-        vec4 ga = texture(uGrain, a), gb = texture(uGrain, b);
-        vec2 fa = texture(uGrain, a * vec2(2.6, 1.7) + .31).zw, fb = texture(uGrain, b * vec2(2.6, 1.7) + .31).zw;
+        vec2 ax, ay, bx, by;
+        vec2 a = lay(uv - way.xy, ax, ay) + vec2(seed * 1.37 + uMix.y, seed * .71), b = lay(uv - way.zw, bx, by) + vec2(seed * 1.37 + uMix.z, seed * .71 + .5);
+        const vec2 FINE = vec2(3., 1.7);
+        vec4 ga = textureGrad(uGrain, a, ax, ay), gb = textureGrad(uGrain, b, bx, by);
+        vec2 fa = textureGrad(uGrain, a * FINE + .31, ax * FINE, ay * FINE).zw, fb = textureGrad(uGrain, b * FINE + .31, bx * FINE, by * FINE).zw;
         // 絲：雲紋跨過中間值的地方，是一條一條細細的線
         // （線細過一個點的時候改成淡一點、寬一點，斜的線才不會有鋸齒）
         vec2 na = vec2(ga.y, fa.x) - .5, nb = vec2(gb.y, fb.x) - .5, thick = vec2(.1, .13);
         vec2 wa = max(thick, fwidth(na) * 1.4), wb = max(thick, fwidth(nb) * 1.4);
         vec2 la = (1. - smoothstep(vec2(0.), wa, abs(na))) * thick / wa, lb = (1. - smoothstep(vec2(0.), wb, abs(nb))) * thick / wb;
         // 被氣流擠得太密、格子已經記不住的地方，絲就淡掉，不然會斷成一點一點
-        vec2 ta = fwidth(a) * 16. * uPixels / ${WAY_RES}., tb = fwidth(b) * 16. * uPixels / ${WAY_RES}.;
+        vec2 ta = (abs(ax) + abs(ay)) * 16. * uPixels / ${WAY_RES}., tb = (abs(bx) + abs(by)) * 16. * uPixels / ${WAY_RES}.;
         vec2 da = max(ta.x, ta.y) * vec2(1., 2.6), db = max(tb.x, tb.y) * vec2(1., 2.6);
         la = mix(vec2(.36, .3), la, smoothstep(vec2(1.5), vec2(.5), da));
         lb = mix(vec2(.36, .3), lb, smoothstep(vec2(1.5), vec2(.5), db));
@@ -388,7 +411,7 @@
         float dither = (hash(gl_FragCoord.xy + fract(uTime)) - .5) / 255.; // 抖色：避免暗部一圈圈的色帶
         if (glow < .0015 && uMode != 2 && uDuo < .5) {
           // 附近沒有火：只有餘光和煙，不必細算
-          vec3 c = uPrimary * (glow * .6 + haze * uAura) * uGlowGain + smokeColor * fog;
+          vec3 c = uHalo * (glow * .6 + haze * uAura) * uGlowGain + smokeColor * fog;
           o = vec4(max(c + dither, 0.) * fade, clamp(fog * uSmokeGain * .7, 0., 1.) * fade);
           return;
         }
@@ -399,10 +422,11 @@
         T.z = texture(uHeat, uv + uShift * .5).z;
         T.w = texture(uHeat, uv + uShift * 1.5).w;
         vec4 two = uDuo * smoothstep(vec4(.3), vec4(.7), texture(uTint, uv));
-        vec3 main1 = mix(uPrimary, uTwo[2], dot(wide, two) / max(dot(wide, vec4(1.)), 1e-3));
+        float other = dot(wide, two) / max(dot(wide, vec4(1.)), 1e-3);
+        vec3 main1 = mix(uPrimary, uTwo[2], other), around = mix(uHalo, uTwo[2], other);
         if (max(max(T.x, T.y), max(T.z, T.w)) < .003 && uMode != 2) {
           // 火的旁邊：只有光暈，不必算火絲
-          vec3 c = main1 * (glow * .6 + haze * uAura) * uGlowGain + smokeColor * fog;
+          vec3 c = around * (glow * .6 + haze * uAura) * uGlowGain + smokeColor * fog;
           o = vec4(max(c + dither, 0.) * fade, clamp(fog * uSmokeGain * .7, 0., 1.) * fade);
           return;
         }
@@ -435,7 +459,7 @@
             color = color * (1. - a) + c * uDepth[i];
             cover = cover + a * (1. - cover);
           }
-          color += main1 * (glow * .6 + haze * uAura) * uGlowGain * (1. - cover);
+          color += around * (glow * .6 + haze * uAura) * uGlowGain * (1. - cover);
         } else {
           float crowd = dot(body, vec4(1.));
           float tip = 1. - uTip.y * smoothstep(uTip.x, uTip.x + .8, (uv.y - uBaseY) * uSpan);
@@ -462,7 +486,7 @@
           color *= mix(vec3(1.), between, white * clamp(.42 - lines * 1.2, 0., 1.) * min(uHair.x * 1.25, 1.) * float(uMode != 2));
           float solid = min(crowd, 1.);
           color += uRootColor * (1. - smoothstep(uBaseY, uBaseY + .13, uv.y)) * (dot(skin * body, vec4(.4)) + solid * .2) * uRootGain;
-          vec3 halo = uMode == 2 ? spectrum((uv.y - uBaseY) * uHueScale - uTime * uHueSpeed) * .75 : main1;
+          vec3 halo = uMode == 2 ? spectrum((uv.y - uBaseY) * uHueScale - uTime * uHueSpeed) * .75 : around;
           color += halo * (glow * .6 + haze * uAura) * uGlowGain * (1. - solid * .6);
         }
         float fire = min(dot(body, vec4(1.)), 1.);
@@ -1260,7 +1284,7 @@
           ...shared, uDuo: other ? 1 : 0, uPixels: canvas.width, uShift: shift, uGlowGain: p.glow, uSmokeGain: p.smoke, uExposure: p.exposure,
           uHueSpeed: p.hueSpeed, uHueScale: p.hueScale, uFill: p.fill, uSkin: p.skin, uRoot: p.root, uRootGain: p.rootGain,
           uRootColor: p.rootColor, uMist: p.mist, uVeil: p.veil, uAura: p.aura, uThick: p.thick, uShade: p.shade, uTone: p.tone, uDepth: p.depth,
-          uFine: quality > 0.7 ? 1 : 0, uTip: p.tip, uHair: p.hair, uMix: [1 - Math.abs(2 * wayAge[0] - 1), waySeed[0], waySeed[1]]
+          uFine: quality > 0.7 ? 1 : 0, uRound: p.round, uHalo: (p.halo || colors.primary).map((v) => v / 255), uTip: p.tip, uHair: p.hair, uMix: [1 - Math.abs(2 * wayAge[0] - 1), waySeed[0], waySeed[1]]
         });
         blit(film);
         if (sparking) {

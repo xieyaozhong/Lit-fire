@@ -19,8 +19,8 @@ const RING = 0.78; // 火環直徑佔照片多少：四周留給 Android 的安�
 // 每種火拍第幾秒的樣子（和火譜不同：圖示很小，要挑火最飽滿的一刻）
 const AT = {
   ember: 3.6, azure: 3.6, dream: 4.9, forest: 4.6, spark: 3.6, rainbow: 3.6, frost: 3,
-  thunder: 1.2, tide: 2.1, moon: 1.5, phoenix: 4.6, heart: 3.6, echo: 2.4, 'blue-party': 2.4,
-  dawn: 7, sakura: 3.8, galaxy: 4.6, dark: 3.6, 'pure-spark': 4.4, aurora: 4.2, flint: 2.4
+  thunder: 1.2, tide: 2.1, moon: 1.5, phoenix: 5.9, heart: 3.6, echo: 2.4, 'blue-party': 2.4,
+  dawn: 6.6, sakura: 3.8, galaxy: 4.6, dark: 3.6, 'pure-spark': 6.35, aurora: 4.2, flint: 2.4
 };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'] });

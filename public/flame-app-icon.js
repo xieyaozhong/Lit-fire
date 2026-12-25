@@ -115,7 +115,7 @@
   }
 
   function iconUrl(size) {
-    return `/flame-icon.png?c=${lookKey()}&s=${size}&v=6`;
+    return `/flame-icon.png?c=${lookKey()}&s=${size}&v=7`;
   }
 
   // ---------- 讓圖示顏色和畫面上的火一致 ----------

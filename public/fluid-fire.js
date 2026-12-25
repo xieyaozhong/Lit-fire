@@ -564,97 +564,154 @@
     };
   }
 
-  /** 鳳翼火：火長成一隻展翅的鳳：翅膀一下一下拍，尾羽往下拖曳；每隔一陣燒成灰，再猛然復燃。 */
+  /**
+   * 鳳翼火：火燒成一隻展翅的鳳。翅膀的前緣是最旺的火，一片一片火羽從那裡順著氣流往外燒，越往外越紅、越細，尖端散成火絲；
+   * 長長的尾羽拖到炭上，再往兩旁揚起來。每隔一陣收起翅膀，燒成炭上的一小簇火，再從那簇火裡猛然展開。
+   */
   function phoenix() {
-    const cycle = (T / 11) % 1;
-    let alive = 1;
-    let reborn = 0;
-    if (cycle > 0.82 && cycle <= 0.92) alive = 1 - ((cycle - 0.82) / 0.1) * 0.94;
-    else if (cycle > 0.92) {
-      reborn = 1 - (cycle - 0.92) / 0.08;
-      alive = 0.4 + 0.6 * (1 - reborn) + reborn * 0.9;
-      const at = Math.floor(T / 11);
+    const PERIOD = 13;
+    const cycle = (T / PERIOD) % 1;
+    const BORN = 0.915; // 一輪裡的這個時候重生
+    const fold = clamp((cycle - 0.8) / 0.085);
+    const ash = cycle < BORN ? fold * fold * (3 - 2 * fold) : 0; // 收翅、燒成一小簇火
+    const since = cycle >= BORN ? (cycle - BORN) * PERIOD : T < PERIOD ? T + 0.3 : (cycle + 1 - BORN) * PERIOD; // 展翅之後過了多久
+    if (cycle >= BORN) {
+      const at = Math.floor(T / PERIOD);
       if (state.rebirth !== at) {
         state.rebirth = at;
-        puff(0, 0.25, 0.42, 2, 0.3, 0, 2);
-        push(0, 0.2, 0, 1.8, 0.5);
+        puff(0, 0.1, 0.3, 1.6, 0.3, 0, 2.2);
+        push(0, 0.2, 0, 1.6, 0.45);
         burst(0, 0.2, 46, { speed: [0.8, 2.6], fan: 0.5, life: [0.7, 1.6] });
         cue('rebirth');
       }
     }
-    const beat = (T / 1.9) * TAU;
+    const pop = clamp(since / 1.25) - 1;
+    const open = (1 + 2.1 * pop ** 3 + 1.1 * pop ** 2) * (1 - ash); // 翅膀張開多少：張過頭一點再收回來
+    const alive = (0.1 + 0.9 * clamp(since / 0.5)) * (1 - ash) ** 1.5;
+    if (ash > 0.02) hearth({ w: 0.2, heat: 0.75 * ash, rise: 0.9, size: 0.1 });
     const wings = B('wings', 1);
-    const flap = Math.sin(beat); // 1 舉到最高、-1 壓到最低
-    const spread = 0.5 + 0.5 * Math.sin(beat - 0.9); // 羽毛慢半拍才張開
-    const body = 0.64 - 0.045 * flap; // 往下拍時身體往上浮
-    const fire = (x) => alive * (0.62 + 0.5 * wave(T * 2.3 + x));
-    /** 一根羽毛：從根部沿著一條弧線往外，越來越細，火順著羽毛流向尖端。 */
-    const feather = (x, y, angle, long, bend, root, heat, seed, layer = 1) => {
-      const n = Math.max(6, Math.round(long * 44));
-      let px = x;
-      let py = y;
+    const strong = Math.min(1.3, wings);
+    const beat = (T / 2.6) * TAU;
+    const flap = Math.sin(beat + 0.35 * Math.sin(beat)) * strong; // 1 舉到最高、-1 壓到最低；往下拍得比較快
+    const drag = -Math.cos(beat + 0.35 * Math.sin(beat)) * strong; // 羽尖慢半拍：往下拍的時候羽尖往上翹
+    const big = (0.74 + 0.22 * Math.min(1.6, wings)) * (0.3 + 0.7 * open);
+    const y0 = 0.74 - 0.022 * flap + 0.012 * Math.sin(T * 0.9) - 0.34 * (1 - Math.min(1, open)); // 往下拍時身體往上浮
+    const face = Math.floor(T / PERIOD + 1 - BORN) % 2 ? -1 : 1; // 每重生一次，換一邊看
+    const lively = (x) => alive * (0.74 + 0.4 * wave(T * 1.7 + x));
+
+    /** 三次曲線上的一點。 */
+    const curve = ([a, b, c, d], u) => {
+      const v = 1 - u;
+      const [i, j, k, l] = [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u];
+      return [i * a[0] + j * b[0] + k * c[0] + l * d[0], i * a[1] + j * b[1] + k * c[1] + l * d[1]];
+    };
+    /** 一片火羽：從羽根沿著弧線往外燒，越往尖端流得越快，火就被拉細、收尖。 */
+    const plume = (x, y, angle, long, bend, root, heat, seed, layer, speed = 0.8) => {
+      const n = Math.max(6, Math.round(long / Math.min(0.026, root * 0.82)));
       let a = angle;
-      for (let i = 0; i < n; i += 1) {
-        const u = i / (n - 1);
-        const size = Math.max(0.021, root * (1 - 0.5 * u ** 1.6));
-        put(px, py, size, heat * (1 - 0.42 * u) * fire(seed + u * 2.2), Math.cos(a) * 0.55, Math.sin(a) * 0.55 + 0.05, null, layer);
-        a += bend / n;
-        px += Math.cos(a) * (long / n);
-        py += Math.sin(a) * (long / n);
+      for (let i = 0; i <= n; i += 1) {
+        const u = i / n;
+        const belly = 0.62 + 0.62 * Math.sin(Math.PI * Math.min(1, u * 0.85 + 0.1));
+        put(x, y, Math.max(0.0095, root * belly * (1 - u) ** 0.6), heat * (0.24 + 0.76 * (1 - u) ** 1.1) * lively(seed + u * 2.4), Math.cos(a) * speed * (0.75 + u), Math.sin(a) * speed * (0.75 + u), null, layer);
+        a += (bend * (0.4 + 1.2 * u)) / n;
+        x += (Math.cos(a) * long) / n;
+        y += (Math.sin(a) * long) / n;
       }
     };
+    /** 沿著曲線的一道火。 */
+    const line = (points, n, size, heat, speed, layer) => {
+      for (let i = 0; i <= n; i += 1) {
+        const u = i / n;
+        const [x, y] = curve(points, u);
+        const [x2, y2] = curve(points, u + 0.02);
+        const d = Math.hypot(x2 - x, y2 - y) || 1;
+        put(x, y, size(u), heat(u), ((x2 - x) / d) * speed(u), ((y2 - y) / d) * speed(u), null, layer);
+      }
+    };
+
+    // （火種一格有上限：先畫身體和頭，儀式的時候寧可少幾根羽毛）
+    // 身體：胸口飽滿、往下收成尾巴的根；一層一層短短的羽
+    for (let i = 0; i <= 12; i += 1) {
+      const u = i / 12;
+      put(0, y0 + 0.09 - 0.23 * u, 0.024 + 0.042 * Math.cos((Math.PI / 2) * Math.min(1, Math.abs(u - 0.2) / 0.8)), 0.6 * lively(50 + u * 2), 0, -0.35 - 0.3 * u, null, 3);
+    }
+    for (let row = 0; row < 3; row += 1) {
+      for (let j = -1; j <= 1; j += 1) plume(j * (0.04 - 0.008 * row), y0 + 0.08 - row * 0.075, -Math.PI / 2 + j * (0.16 + 0.12 * row), 0.13 + 0.03 * row, -j * 0.3, 0.021, 0.5, 80 + row * 3 + j, 2, 0.5);
+    }
+    // 頸：彎成一個 S，越往上越細；頭轉向一側，喙尖微微往下勾，冠羽往後飄
+    const neck = [[0, y0 + 0.07], [face * 0.07, y0 + 0.2], [face * -0.115, y0 + 0.27], [face * 0.012, y0 + 0.4]];
+    line(neck, 22, (u) => 0.02 + 0.03 * (1 - u) ** 2, (u) => 0.8 * lively(52 + u * 2), (u) => 0.45 * (1 - u), 3);
+    const [hx, hy] = [face * 0.022, y0 + 0.405];
+    put(hx, hy, 0.041, 0.95 * alive, 0, 0, null, 3);
+    for (let i = 0; i <= 7; i += 1) put(hx + face * (0.014 + i * 0.0125), hy + 0.004 - 0.0008 * i * i, 0.021 - 0.0017 * i, (0.95 - 0.09 * i) * alive, face * 0.08, -0.02, null, 3);
+    [[0.45, 0.2], [0.85, 0.18], [1.25, 0.14]].forEach(([from, long], i) => plume(hx - face * 0.014, hy + 0.016 - 0.012 * i, Math.PI / 2 + face * (from + 0.1 * Math.sin(T * 1.8 - i * 0.6)), long, face * -0.55, 0.0165, 0.9, 70 + i * 2, 2, 0.55));
+
     for (const side of [-1, 1]) {
-      const turn = (angle) => (side > 0 ? angle : Math.PI - angle);
-      // 翅膀：肩 → 腕 → 掌。掌上一根根飛羽張開，肩到腕之間垂著一排短羽，一起疊成翼面
-      const lift = 0.58 + 0.52 * flap * Math.min(1.2, wings);
-      const reach = Math.min(1.1, 0.75 + 0.25 * wings);
-      const shoulder = [side * 0.05, body + 0.12];
-      const wrist = [shoulder[0] + side * Math.cos(lift) * 0.34 * reach, shoulder[1] + Math.sin(lift) * 0.34 * reach];
-      const hand = lift * 0.42 - 0.05;
-      const palm = [wrist[0] + side * Math.cos(hand) * 0.2 * reach, wrist[1] + Math.sin(hand) * 0.2 * reach];
-      const on = (from, to, u) => [from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u];
-      for (let i = 0; i <= 12; i += 1) {
-        const u = i / 12;
-        const [x, y] = u < 0.62 ? on(shoulder, wrist, u / 0.62) : on(wrist, palm, (u - 0.62) / 0.38);
-        put(x, y + Math.sin(Math.PI * Math.min(1, u * 1.4)) * 0.035, 0.046 - 0.014 * u, 0.78 * fire(side * 3 + u * 2), side * 0.3, 0.1 + flap * 0.4 * u, null, 2);
+      const at = (dx, dy) => [side * (0.04 + dx * big), y0 + 0.1 + dy * big];
+      const turn = (a) => (side > 0 ? a : Math.PI - a);
+      // 翅膀前緣：從肩膀往上拱起來，到腕部再往外伸；收翅的時候貼著身體
+      const shut = 1 - open;
+      const edge = [at(0, 0), at(0.1 - 0.03 * flap, 0.13 + 0.08 * flap + 0.2 * shut), at(0.24 - 0.03 * flap, 0.27 + 0.14 * flap + 0.3 * shut), at(0.48 - 0.03 * flap - 0.3 * shut, 0.24 + 0.17 * flap + 0.2 * shut)];
+      // 飛羽：從翅尖一路排到腋下，方向慢慢從往外轉成往下
+      const N = 15;
+      for (let k = 0; k < N; k += 1) {
+        const v = k / (N - 1); // 0 翅尖、1 腋下
+        const [x, y] = curve(edge, 1 - 0.93 * v ** 0.9);
+        const angle = 0.5 + 0.3 * flap - 2.05 * v ** 0.92 - 0.9 * shut;
+        const long = (0.37 + 0.15 * Math.sin(Math.PI * Math.min(1, v * 1.2 + 0.12)) - 0.12 * v) * big;
+        plume(x, y, turn(angle), long, side * (0.35 + 0.5 * drag * (1 - v) + 0.25 * v), 0.034, 0.62, side * 11 + k * 3.7, k % 2);
       }
-      const FEATHERS = 9;
-      for (let k = 0; k < FEATHERS; k += 1) {
-        const v = k / (FEATHERS - 1); // 0 最外面那根，1 最靠近腕的那根
-        const [x, y] = on(palm, wrist, v);
-        const angle = hand + 0.2 - v * (0.95 + 0.5 * spread);
-        feather(x, y, turn(angle), (0.36 + 0.07 * Math.sin(Math.PI * v)) * reach, side * (0.55 - 0.3 * v), 0.034, 0.62, side * 11 + k * 3.7, k % 2);
+      // 覆羽：前緣底下一排短短的、比較亮的小羽，蓋住飛羽的根
+      const M = 12;
+      for (let k = 0; k < M; k += 1) {
+        const v = (k + 0.5) / M;
+        const [x, y] = curve(edge, 0.98 - 0.93 * v);
+        plume(x, y, turn(0.3 + 0.28 * flap - 1.75 * v), (0.19 - 0.05 * v) * big, side * 0.4, 0.03, 0.55, side * 23 + k * 2.3, 2, 0.7);
       }
-      for (let k = 0; k < 6; k += 1) {
-        const u = 0.1 + k * 0.155;
-        const [x, y] = on(shoulder, wrist, u);
-        feather(x, y, turn(-0.78 - 0.42 * (1 - u) - 0.2 * spread + lift * 0.18), (0.24 + 0.14 * u) * reach, side * 0.42, 0.034, 0.58, side * 17 + k * 2.9, 1 - (k % 2));
-      }
+      // 前緣：一道最旺的火，沿著翅膀往翅尖流
+      line(edge, 28, (u) => 0.03 - 0.013 * u, (u) => 0.8 * lively(side * 3 + u * 3) * (1 - 0.3 * u), (u) => 0.6 + 0.7 * u, 3);
     }
-    // 身體、彎彎的頸、頭與冠羽（微微側著臉）
-    const look = Math.sin(T * 0.6);
-    for (let i = 0; i < 10; i += 1) {
-      const u = i / 9;
-      put(Math.sin(u * 2.9) * 0.05 * look, body - 0.1 + u * 0.42, 0.084 * (1 - 0.56 * u ** 1.3), alive * (0.95 - 0.15 * u), 0, 0.2, null, 3);
-    }
-    const head = [0.055 * look, body + 0.35];
-    put(head[0], head[1], 0.05, alive * 1.3, look * 0.3, 0.1, null, 3);
-    put(head[0] + 0.065 * look, head[1] - 0.004, 0.024, alive, look * 0.8, 0, null, 3); // 喙
-    for (const k of [-1, 0, 1]) feather(head[0] - 0.02 * look, head[1] + 0.03, Math.PI / 2 - look * 0.35 + k * 0.42, 0.13, -look * 0.5, 0.019, 0.8, 40 + k, 2);
-    // 五條長長的尾羽：往下散開、尾端各有一枚亮著的翎眼
-    for (const lane of [-1, -0.5, 0, 0.5, 1]) {
-      const reach = 0.78 - 0.14 * Math.abs(lane);
-      for (let i = 0; i <= 26; i += 1) {
-        const u = i / 26;
-        const x = lane * (0.03 + 0.5 * u ** 1.25) + Math.sin(T * 1.5 - u * 3.8 + lane * 2.2) * 0.085 * u;
-        const y = body - 0.12 - reach * u + 0.34 * Math.abs(lane) * u ** 2.4; // 尾端往上捲
-        const near = Math.min(1, 0.35 + u * 4); // 五條尾羽擠在一起的地方不要太亮
-        const eye = Math.exp(-(((u - 0.88) / 0.07) ** 2)); // 翎眼：快到尾端時鼓起來、亮起來，再收成一點
-        put(x, y, 0.038 * (1 - 0.55 * u) + 0.03 * eye, (0.68 - 0.24 * u + 0.45 * eye) * near * 1.25 * fire(lane * 9 - u * 5), lane * 0.4, -0.55, null, lane === 0 ? 2 : Math.abs(lane) === 1 ? 0 : 1);
+
+    // 尾羽：往下拖到炭上，再往兩旁揚起來，一波一波地擺。每一根中間是亮的羽軸，兩旁是薄薄的羽片
+    const spread = 0.35 + 0.65 * open;
+    [0, -0.36, 0.36, -0.7, 0.7, -1, 1].forEach((lane, k) => {
+      const far = Math.abs(lane);
+      const sway = (u) => 0.055 * u * u * Math.sin(T * 1.5 - u * 3.6 + k * 1.9) + 0.03 * u * Math.sin(T * 0.8 + lane * 2);
+      const root = y0 - 0.1;
+      const points = [
+        [lane * 0.022, root], [lane * 0.05, root * 0.52],
+        [lane * 0.3 * spread, 0.02 + 0.03 * far], [lane * 0.7 * spread, (0.01 + 0.4 * far ** 1.7) * spread]
+      ];
+      const path = (u) => {
+        const [x, y] = curve(points, u);
+        return [x + sway(u) * (far ? 1 : 1.3), y + 0.4 * sway(u) * lane];
+      };
+      const n = 31;
+      let [x, y] = path(0);
+      for (let i = 0; i <= n; i += 1) {
+        const u = i / n;
+        const [x2, y2] = path((i + 1) / n);
+        const d = Math.hypot(x2 - x, y2 - y) || 1;
+        const [c, e] = [(x2 - x) / d, (y2 - y) / d];
+        const speed = 0.55 + 0.75 * u;
+        const pulse = 0.3 * Math.max(0, Math.sin(u * 6 - T * 2.7 + k * 1.3)); // 一波一波的火往尾端流
+        const burn = lively(k * 9 - u * 4) * (1 - 0.25 * far);
+        put(x, y, Math.max(0.0095, 0.025 * (1 - u) ** 0.6), (1.35 - 0.95 * u + pulse) * burn, c * speed, e * speed, null, 2);
+        const vane = 0.05 * Math.sin(Math.PI * u ** 1.6) ** 0.9;
+        if (i % 2 === 0 && vane > 0.012) put(x, y, vane, 0.42 * burn, c * speed, e * speed, null, Math.ceil(k / 2) % 2);
+        // 尾端散成幾縷細細的火
+        if (i === n - 8) for (const way of [-1, 1]) plume(x, y, Math.atan2(e, c) + way * 0.2, 0.26, way * 0.45 + 0.35 * lane, 0.016, 0.62 * (1 - 0.2 * far), k * 5 + way, way < 0 ? 0 : 1, 0.85);
+        [x, y] = [x2, y2];
       }
-    }
-    if (alive > 0.5) embers(4, { w: 0.7, y: [0.4, 1.2] });
-    return { lift: 2.6, stretch: 0, swirl: 7, wild: 1.8, stiff: 2, cool: 2.1, coolHot: 0.3, drive: 15, soot: 0.25, root: 0, bed: 0.7, mottle: 0.8, fiber: 0.35, silk: 0.008, glow: 0.8, thick: [1.05, 1.4], hair: [0.42, 3.4, 4.6, 0.03] };
+    });
+
+    if (alive > 0.5) embers(3.4, { w: 0.6, y: [0.5, 1.2] });
+    const low = clamp(ash * 1.6 - 0.6); // 剩下炭上那一小簇火的時候，就照一般的火燒
+    const mix = (a, b) => a + (b - a) * low;
+    return {
+      lift: mix(1.9, 9), draft: [mix(0.02, 0.5), mix(0.6, 0.26)], stretch: 2 * low, swirl: mix(3, 14), wild: mix(1, 4), stiff: mix(0.9, 4), cool: mix(1.8, 1.2), coolHot: mix(0.3, 0.6), drive: mix(60, 10), soot: 0.15, smoke: 0.12, root: 0, bed: 0.75, mottle: 0.6, fiber: mix(0.2, 0.7), silk: 0.012, glow: 0.85, aura: 2, lean: [0, 0, 0, 0],
+      thick: [0.88, 1.16], tone: [1.95, 1.5, 1.08], depth: [0.82, 0.92, 1, 1], round: [0.5, toV(y0 + 0.06), low > 0.5 ? 0 : 4], hair: [1, 3.4, mix(1.7, 1), 0.1], halo: [255, 132, 78]
+    };
   }
 
   /** 櫻吹雪火：粉色的火被風一陣陣吹斜，火尖剝落成一小片一小片的火，像花瓣一樣翻著、飄著，燒完就散了。 */
@@ -824,64 +881,146 @@
   }
 
   /**
-   * 破曉火：先是一整排很矮、暗紅的火，像天邊那一線；中央的火慢慢鼓起來、越來越金，
-   * 一道一道長火舌往四面張開，就是日出的光。亮到頂點之後，再慢慢伏回去。
+   * 破曉火：天邊先是一線暗紅的火，中央亮起來，一顆熔化的太陽從炭裡慢慢鼓出來、拉長，拖著一截越來越細的頸子離開地面，
+   * 像一滴液態的火。斷開之後它微微晃盪，長長短短的火舌從它身上往四面流出去；最後它越升越高、越縮越小，天邊又亮起一線紅。
    */
   function dawn() {
-    const cycle = (T / 16 + 0.05) % 1;
-    const ease = (v) => (1 - Math.cos(Math.PI * clamp(v))) / 2;
-    const rise = ease((cycle - 0.04) / 0.36) * (1 - ease((cycle - 0.8) / 0.19));
+    const PERIOD = 16;
+    const round = T / PERIOD + 0.11; // 剛點起來就看得到太陽冒出頭
+    const p = round % 1;
+    const ease = (v) => clamp(v) ** 2 * (3 - 2 * clamp(v));
+    const LOOSE = 0.42; // 一輪裡的這個時候，太陽和地面斷開
+    const gone = ease((p - 0.82) / 0.15); // 越升越高、越縮越小
+    const first = p > 0.9 ? 0.75 * ease((p - 0.93) / 0.05) : 0.75 + 0.25 * ease(p / 0.12) - 0.75 * ease((p - 0.8) / 0.1); // 天邊那一線：上一顆太陽走遠了，它又亮起來
+    const rise = ease(p / LOOSE);
+    const sky = p > 0.88 ? ease((p - 0.88) / 0.1) : 1 - ease(p / 0.3); // 太陽還沒出來，天先亮了
     const full = Math.min(1.1, vigor);
-    const glow = B('horizon', 1);
-    const r = (0.13 + 0.25 * rise) * B('sunSize', 1) * full;
-    const cy = -0.16 + 0.24 * rise; // 圓心：從炭裡慢慢浮上來
-    const land = (x) => -0.13 * x * x; // 炭堆的高低
-    // 天邊那一線：一整排矮矮的火，靠近中央的先亮起來
-    for (let j = 0; j < 64; j += 1) {
-      const x = (j / 63) * 1.42 - 0.71;
-      const near = Math.exp(-((x / (0.22 + 0.4 * rise)) ** 2));
-      const lick = wave(T * 1.5 + j * 0.61) * wave(T * 0.8 + j * 0.23 + 20);
-      put(x, land(x) + 0.03 + (j % 2) * 0.02, 0.046, (0.3 + 0.3 * near * rise) * glow * (0.45 + 1.5 * lick), 0, 0.34 + 0.35 * near * rise, null, j % 4);
+    const since = (p - LOOSE) * PERIOD;
+    const free = since > 0 ? Math.exp(-since / 1.8) : 0;
+    if (since > 0 && state.loose !== Math.floor(round)) {
+      state.loose = Math.floor(round);
+      burst(0, 0.14, 14, { speed: [0.3, 1.1], fan: 0.5, life: [0.6, 1.3] });
     }
-    // 太陽：鋪滿一層從中心往外流的火絲，邊緣是一圈亮亮的火
-    for (let ring = 0; ring < 4; ring += 1) {
-      const q = r * (0.08 + ring * 0.25);
-      const n = ring ? 3 + ring * 6 : 1;
-      for (let i = 0; i < n; i += 1) {
-        const a = (i / n) * TAU + ring * 0.9 + T * 0.09;
-        const [c, d] = [Math.cos(a), Math.sin(a)];
-        if (cy + d * q < land(c * q) - 0.03) continue;
-        const beat = wave(T * 0.7 + i * 1.3 + ring * 7);
-        put(c * q, cy + d * q, 0.05 + 0.2 * r, (0.16 + 0.42 * beat * beat + 0.12 * rise) * (0.35 + 0.65 * rise), c * 0.5 - d * 0.35, d * 0.5 + c * 0.35, null, (i + ring) % 3);
+    // 拉長：越往上被頸子拉得越長；斷開以後彈回去，晃幾下才停
+    const pull = since > 0 ? 0.17 * free * Math.cos(since * 4.2) : 0.17 * ease((rise - 0.35) / 0.6);
+    const wobble = pull + 0.018 * Math.sin(T * 1.7);
+    const r = (0.17 + 0.12 * rise) * (1 - 0.8 * gone) * B('sunSize', 1) * full;
+    const [rx, ry] = [r * (1 - 0.75 * wobble), r * (1 + wobble)];
+    const cy = -0.18 + 0.68 * rise + 0.02 * Math.sin(T * 0.8) + 0.5 * gone ** 1.4;
+    const heat = (0.3 + 0.7 * rise) * (1 - gone ** 5);
+    const land = (x) => -0.13 * x * x; // 炭堆的高低
+    const above = (x, y) => y > land(x) - 0.02;
+
+    // 天邊那一線：火貼著炭往兩旁流開，一波一波；太陽離開的時候盪出一圈
+    const glow = B('horizon', 1);
+    for (let j = 0; j < 100; j += 1) {
+      const x = (j / 99) * 1.36 - 0.68;
+      const out = Math.abs(x);
+      const thin = 1 - (out / 0.72) ** 4; // 到火環邊淡掉
+      const near = Math.exp(-((x / (0.1 + 0.42 * first)) ** 2));
+      const wash = Math.max(0, Math.sin(out * 9 - T * 1.8 + 2 * wave(T * 0.4 + x * 2))) ** 2;
+      const ring = free * Math.exp(-(((out - 0.1 - since * 0.34) / 0.09) ** 2));
+      put(
+        x, land(x) + 0.012 + 0.012 * wash, 0.024 + 0.014 * near + 0.018 * ring,
+        (0.27 + (0.36 + 0.14 * sky) * near * first + 0.2 * wash + 0.6 * ring) * glow ** 0.8 * (0.6 + 0.7 * wave(T * 0.9 + x * 6)) * (0.72 + 0.28 * first) * thin, Math.sign(x) * (0.35 + 0.3 * wash) * thin, 0.05 + 0.4 * ring + 0.22 * sky * near, null, 2 + (j & 1)
+      );
+    }
+    // 從那一線上竄起來的小火舌，往外斜斜地飄
+    for (let k = 0; k < 20; k += 1) {
+      const turn = T / (1 + 0.8 * chance(k * 3.3)) + k * 0.37;
+      const age = turn % 1;
+      const id = Math.floor(turn) * 7.1 + k * 13;
+      const x0 = (chance(id) * 2 - 1) * 0.64;
+      const near = Math.exp(-((x0 / 0.42) ** 2)) * first;
+      const tall = (0.03 + 0.1 * chance(id + 3) ** 2) * (0.8 + 0.6 * near + 0.7 * sky) * glow * Math.sin(Math.PI * age) ** 0.6;
+      const lean = Math.sign(x0) * (0.5 + 0.8 * chance(id + 5));
+      for (let i = 0; i <= 6; i += 1) {
+        const u = i / 6;
+        put(x0 + lean * tall * u * u, land(x0) + 0.01 + tall * u, 0.02 * (1 - u) ** 0.9 + 0.007, (0.5 - 0.36 * u) * Math.sin(Math.PI * age), lean * 0.6 * u, 0.3 + 0.6 * u, null, k & 1);
       }
     }
-    for (let i = 0; i < 96; i += 1) {
-      const a = (i / 96) * TAU;
-      const [c, d] = [Math.cos(a), Math.sin(a)];
-      if (cy + d * r < land(c * r)) continue;
-      put(c * r, cy + d * r, 0.026, (0.55 + 0.5 * wave(T * 1.8 + i * 0.6)) * (0.35 + 0.65 * rise), c * 0.3 - d * 0.4, d * 0.3 + c * 0.4, null, 3);
+    // 頸：太陽和地面之間那一截熔化的火，兩頭寬、中間細，越拉越細
+    const neck = rx * 0.92 * (1 - ease((p - 0.22) / (LOOSE - 0.22)));
+    const low = cy - ry * 0.8;
+    if (since < 0 && low > 0) {
+      const rows = Math.max(2, Math.ceil(low / 0.03));
+      for (let i = 0; i <= rows; i += 1) {
+        const y = (i / rows) * low;
+        const wide = neck + 0.16 * r * (Math.exp(-y / 0.04) * 1.6 + Math.exp(-(low - y) / 0.05));
+        const n = Math.max(1, Math.ceil(wide / 0.032));
+        for (let j = -n; j <= n; j += 1) put((j / n) * wide, y, Math.max(0.02, Math.min(0.045, wide)), 0.62 * heat * (0.7 + 0.5 * wave(T * 1.4 + i + j * 2)), -(j / n) * 0.25, 0.65, null, 2 + ((i + j) & 1));
+      }
     }
-    // 光芒：一道一道往四面張開的細長火舌，一長一短，慢慢呼吸
-    const RAYS = 17;
+    // 太陽：一滴熔化的火。裡面的火繞著中央慢慢地旋，越靠近中央轉得越快、越亮
+    const N = Math.round(60 + 900 * rx * ry);
+    for (let i = 0; i < N; i += 1) {
+      const q = Math.sqrt((i + 0.5) / N) * 0.95;
+      const a = i * 2.39996 + T * 0.3;
+      const [x, y] = [Math.cos(a) * q, Math.sin(a) * q];
+      if (!above(x * rx, cy + y * ry)) continue;
+      const spin = (0.75 - 0.45 * q) * rise;
+      const [vx, vy] = [-y * spin, x * spin + 0.3 * (1 - rise)];
+      put(x * rx, cy + y * ry, 0.05 + 0.05 * r, (0.17 + 0.4 * (1 - q * q) ** 1.9 + 0.12 * wave(T * 0.9 + x * 4 + y * 3 + 30)) * heat, vx, vy, null, 3);
+      const vein = wave(T * 0.8 + q * 9 - a + 60) * wave(T * 0.6 - y * 6 + 90);
+      if (vein > 0.36) put(x * rx, cy + y * ry, 0.026, 1.1 * (vein - 0.32) * heat * (1.1 - q), vx, vy, null, 2);
+    }
+    // 日冕：太陽外面薄薄的一圈火，慢慢往外流，把光芒的根連在一起
+    for (let i = 0; i < 40; i += 1) {
+      const a = (i / 40) * TAU + T * 0.1;
+      for (let k = 0; k < 3; k += 1) {
+        const q = 0.94 + k * 0.13;
+        const [x, y] = [Math.cos(a) * q * rx, cy + Math.sin(a) * q * ry];
+        if (above(x, y)) put(x, y, 0.045, (0.24 - 0.075 * k) * heat * (0.6 + 0.8 * wave(T * 0.8 + i * 0.9 - k)), Math.cos(a) * 0.35 - Math.sin(a) * 0.2, Math.sin(a) * 0.35 + Math.cos(a) * 0.2, null, i & 1);
+      }
+    }
+    // 光芒：一道一道又細又長的火舌，長短相間，全都往同一邊微微地彎；朝上的比較長
+    const RAYS = 27;
     for (let i = 0; i < RAYS; i += 1) {
-      const a = 0.04 * Math.PI + (i / (RAYS - 1)) * 0.92 * Math.PI + 0.015 * Math.sin(T * 0.5 + i);
-      const [c, d] = [Math.cos(a), Math.sin(a)];
-      const long = (i % 2 ? 0.24 : 0.46) * rise ** 1.4 * (0.75 + 0.45 * wave(T * 0.7 + i * 7.3)) * Math.sqrt(full) * (0.84 + 0.2 * d);
-      if (long < 0.04) continue;
-      const n = Math.round(6 + long * 44);
+      const a = ((i + 0.4 * chance(i * 3.1)) / RAYS) * TAU + 0.06 * Math.sin(T * 0.5 + i * 1.7) + Math.PI / 2;
+      const d = Math.sin(a);
+      const big = i % 3 ? 0.4 : 1;
+      const long = (0.05 + 0.46 * big * (0.6 + 0.7 * wave(T * 0.55 + i * 7.3))) * rise ** 1.5 * (0.7 + 0.42 * d) * Math.sqrt(full) * (1 - 0.72 * gone);
+      if (long < 0.03) continue;
+      const curl = 0.28 + (wave(T * 0.45 + i * 3.7) - 0.5) * 0.5;
+      const n = Math.round(8 + long * 42);
       for (let k = 0; k <= n; k += 1) {
         const u = k / n;
-        const q = r * 1.03 + u * long;
-        put(c * q, cy + d * q, 0.034 * (1 - u) + 0.008, (0.62 - 0.12 * u) * (0.4 + 0.6 * rise), c * 0.9, d * 0.9, null, i % 4);
+        const q = 0.86 + (u * (long + 0.14 * r)) / r;
+        const w = a + curl * u * u * Math.min(1, long * 2.4);
+        const [x, y] = [Math.cos(w) * q * rx, cy + Math.sin(w) * q * ry];
+        if (!above(x, y)) break;
+        put(x, y, Math.max(0.0095, Math.min(0.046, 0.016 + 0.11 * long) * (1 - u) ** 1.1 + 0.004), (0.66 - 0.52 * u) * heat ** 0.7 * (0.75 + 0.45 * wave(T * 1.5 + i * 5 - u * 3)), Math.cos(w) * (0.4 + 1.2 * u), Math.sin(w) * (0.4 + 1.2 * u), null, (i >> 1) % 2 ? 1 : 0);
       }
     }
-    if (rise > 0.4) for (let i = count(5 * rise * B('spray', 1), 'ray'); i > 0; i -= 1) {
-      const a = rand(0.1, 0.9) * Math.PI;
-      fly(Math.cos(a) * r, cy + Math.sin(a) * r, Math.cos(a) * rand(0.5, 1.3), Math.sin(a) * rand(0.5, 1.3), rand(0.7, 1.7), rand(0.007, 0.015), Math.random() < 0.5 ? 0 : 1);
+    // 日珥：一道細細的火從太陽身上拱起來，再彎回去
+    for (let k = 0; k < 4; k += 1) {
+      const turn = T / 3.8 + k / 4;
+      const age = turn % 1;
+      const id = Math.floor(turn) * 5.3 + k * 17;
+      const a0 = (0.02 + 0.96 * chance(id)) * Math.PI;
+      const way = chance(id + 2) < 0.5 ? -1 : 1;
+      const [wide, tall] = [0.2 + 0.25 * chance(id + 4), (0.1 + 0.12 * chance(id + 6)) * Math.sin(Math.PI * age) ** 0.7 * rise];
+      let last = null;
+      for (let i = 0; i <= 18; i += 1) {
+        const u = i / 18;
+        const w = a0 + way * (u - 0.5) * wide * (1 + 0.8 * Math.sin(Math.PI * u) * (u - 0.5));
+        const q = 0.94 * r + tall * Math.sin(Math.PI * u) ** 0.8;
+        const [x, y] = [Math.cos(w) * q * (rx / r), cy + Math.sin(w) * q * (ry / r)];
+        if (last && above(x, y)) {
+          const m = Math.hypot(x - last[0], y - last[1]) || 1;
+          put(x, y, 0.013, 0.95 * Math.sin(Math.PI * age) * heat, ((x - last[0]) / m) * 0.7, ((y - last[1]) / m) * 0.7, null, 2);
+        }
+        last = [x, y];
+      }
     }
+    if (rise > 0.5) for (let i = count(5 * rise * (1 + 3 * gone * (1 - gone) * 4) * B('spray', 1), 'ray'); i > 0; i -= 1) {
+      const a = rand(-0.1, 1.1) * Math.PI;
+      fly(Math.cos(a) * r, cy + Math.sin(a) * r, Math.cos(a) * rand(0.4, 1.2), Math.sin(a) * rand(0.4, 1.2), rand(0.7, 1.7), rand(0.007, 0.015), Math.random() < 0.5 ? 0 : 1);
+    }
+    const light = Math.max(rise * (1 - 0.7 * gone), 0.9 * sky);
     return {
-      lift: 1.3, draft: [0.04, 0.7], stretch: 0.8, swirl: 2, wild: 0.7, stiff: 0.7, drive: 18, cool: 2, coolHot: 0.24, fiber: 0.3, soot: 0.12, smoke: 0.1, bed: 0.75, root: 0.04, glow: 0.6 + 0.35 * rise, aura: 1.4 + 1.6 * rise, mottle: 0.9, lean: [0, 0, 0, 0],
-      thick: [0.95, 1.4], tone: [2.2, 1.45, 1.05], hair: [1, 2.8, 1.5, 0.14]
+      lift: 1.3, draft: [0.03, 0.7], stretch: 0, swirl: 4, wild: 1.3, stiff: 0.6, drive: 30, cool: 1.7, coolHot: 0.24, fiber: 0.3, soot: 0.1, smoke: 0.08, bed: 0.75, root: 0.03, glow: 0.6 + 0.35 * light, aura: 1.4 + 1.8 * light, mottle: 0.7, lean: [0, 0, 0, 0],
+      thick: [0.86, 1.12], tone: [1.9, 1.5, 1.08], round: [toU(0), toV(cy), 4], hair: [0.95, 3.4, 1.8, 0.12], halo: [255, 128, 74]
     };
   }
 
@@ -895,8 +1034,8 @@
   }
 
   /**
-   * 純正星火：火自己燒成一顆星。火絲從星心往四個尖端流出去，往上的那一道最長；
-   * 幾乎不晃，只是慢慢地呼吸。手指一撥、手機一傾，它會彎過去，再晃回來。
+   * 純正星火：一縷細細的火從炭裡升上來，在空中開成一顆星。火從星心流出去，一絲一絲彎向離它最近的尖端，越流越快、越收越細，
+   * 所以星的邊是往裡凹的、薄得像紗。它慢慢地呼吸，每隔幾秒從星心亮起來，那道亮光沿著尖端流出去——星星就是這樣眨眼的。
    */
   function pure() {
     const body = state.body ??= { x: 0, v: 0, grown: 0 };
@@ -907,41 +1046,65 @@
     body.grown += (1 - body.grown) * (1 - Math.exp(-DT * 1.9));
     const alive = body.grown * Math.min(1.2, 0.1 + 0.9 * vigor);
     const star = B('star', 1) ** 0.5;
-    const calm = 1 + 0.045 * Math.sin(T * 1.3) + 0.02 * Math.sin(T * 3.1 + 1);
-    const cy = 0.52;
+    const cy = 0.56;
     const strong = breath() * Math.sqrt(B('density', 1));
-    // 四道尖端：上、右、下、左；星形的邊往裡凹，越往外越細
-    const tips = [[0, 1, 0.94 * B('height', 1)], [1, 0, 0.6], [0, -1, 0.46], [-1, 0, 0.6]];
-    tips.forEach(([dx, dy, long], k) => {
-      const reach = long * alive * star * calm * (1 + 0.03 * Math.sin(T * 2.1 + k * 1.9));
-      const n = Math.round(12 + long * 14);
-      for (let i = 0; i <= n; i += 1) {
-        const u = i / n;
-        const half = 0.1 * B('width', 1) * alive * (1 - u) ** 2.4;
-        const bend = body.x * (dy > 0 ? u * u : 0.12 * u);
-        const flow = 0.5 + 1.1 * u;
-        for (const side of half > 0.03 ? [-1, 0, 1] : [0]) {
-          const [x, y] = [dx * u * reach - dy * side * half * 0.8, dy * u * reach + dx * side * half * 0.8];
-          put(x + bend, cy + y, 0.05 * (1 - u) ** 1.2 + 0.017, strong * (0.95 - 0.55 * u) * (side ? 0.55 : 1) * (0.8 + 0.3 * wave(T * 1.4 + i * 0.7 + k * 9)), dx * flow, dy * flow, null, side ? (k % 2 ? 0 : 1) : 2 + (i % 2));
+    const blink = ((T / 4.6) % 1) * 2.1 - 0.15; // 眨眼：一道亮光從星心流到尖端
+    const calm = 1 + 0.03 * Math.sin(T * 1.3) + 0.05 * Math.exp(-(((blink - 1) / 0.3) ** 2));
+    const M = 0.5; // 星形的邊凹得多深
+    const reach = (long) => long * alive * star * calm;
+    const [up, down, wide] = [reach(0.94) * B('height', 1), Math.min(reach(0.58), cy + 0.03), reach(0.67) * B('width', 1)];
+    const lean = (y) => body.x * (y > 0 ? (y / up) ** 2 : 0.12 * (-y / down)); // 往上的那一道最會晃
+    const shine = (u, seed) => 0.8 + 0.3 * wave(T * 1.2 + seed - u * 3) + 0.8 * Math.exp(-(((u - blink) / 0.16) ** 2));
+    // 星的身體：鋪滿一顆往裡凹的星。每一處的火都流向離它最近的尖端，同時往中線收攏；越靠近邊越薄。
+    // （上下的火和左右的火各在一層空氣裡，才不會互相推擠；融合火就是一道一種顏色）
+    const fill = (gap, size, swell, strength, layer) => {
+      const rows = Math.ceil((up * swell) / (gap * 0.866));
+      const cols = Math.ceil((wide * swell) / gap);
+      for (let row = -rows; row <= rows; row += 1) {
+        const y = row * gap * 0.866;
+        const b = Math.abs(y) / ((y >= 0 ? up : down) * swell);
+        if (b >= 1) continue;
+        for (let col = -cols; col <= cols; col += 1) {
+          const x = (col + (row & 1) * 0.5) * gap;
+          const a = Math.abs(x) / (wide * swell);
+          const deep = 1 - (a ** M + b ** M) ** (1 / M); // 0 是邊、1 是星心
+          if (deep <= 0) continue;
+          const share = (b * b) / (a * a + b * b + 1e-6); // 1 流向上下、0 流向左右
+          const vx = Math.sign(x) * (0.15 + 1.1 * a) * (1 - share) - x * 1.6 * share;
+          const vy = Math.sign(y) * (0.15 + 1.1 * b) * share * (y < 0 ? -0.6 : 1) - y * 1.6 * (1 - share);
+          put(x + lean(y), cy + y, size, strong * strength * (0.12 + 0.88 * deep ** 0.9) * shine(Math.max(a, b), layer * 5 + Math.atan2(y, x)), vx, vy, null, layer < 2 ? layer : share > 0.5 ? 3 : 2);
         }
       }
+    };
+    fill(0.037, 0.046, 0.92, 0.62, 3);
+    fill(0.055, 0.075, 1.12, 0.24, 0);
+    // 四道光：從星心直直地伸到尖端，越來越細、越來越淡。往下的那一道是它的根，火從炭裡往上流
+    [[0, up, 1, 3], [wide, 0, 1, 2], [0, -down, -0.7, 3], [-wide, 0, 1, 2]].forEach(([tx, ty, way, layer], k) => {
+      const long = Math.hypot(tx, ty);
+      const m = Math.round(10 + long * 46);
+      for (let i = 1; i <= m; i += 1) {
+        const u = i / m;
+        const flow = ((0.35 + 1.05 * u) * way) / long;
+        put(tx * u + lean(ty * u), cy + ty * u, 0.0095 + 0.02 * (1 - u) ** 2, strong * (0.8 - 0.35 * u) * (1 - u ** 5) * shine(u, k * 9), tx * flow, ty * flow, null, layer);
+      }
     });
-    // 四個尖端之間，淡淡的短火
+    // 四道尖端之間，淡淡的短光：各自一明一滅
     for (let k = 0; k < 4; k += 1) {
       const a = Math.PI / 4 + (k * Math.PI) / 2;
-      for (let i = 1; i <= 5; i += 1) {
-        const q = (i / 5) * 0.2 * alive * star * calm;
-        put(Math.cos(a) * q, cy + Math.sin(a) * q, 0.03 * (1 - i / 8), 0.5 * strong * (1 - i / 7), Math.cos(a) * 0.7, Math.sin(a) * 0.7, null, k % 2);
+      const long = reach(0.38) * (0.85 + 0.3 * wave(T * 0.8 + k * 5));
+      const lit = 0.4 + 0.8 * wave(T * 0.9 + k * 7);
+      for (let i = 4; i <= 24; i += 1) {
+        const u = i / 24;
+        put(Math.cos(a) * u * long + 0.2 * body.x * u, cy + Math.sin(a) * u * long, 0.0095 + 0.034 * (1 - u) ** 1.3, 0.8 * strong * (1 - 0.72 * u) * lit, Math.cos(a) * (0.3 + 0.6 * u), Math.sin(a) * (0.3 + 0.6 * u), null, k % 2);
       }
     }
-    put(0, cy, 0.06, 1.1 * strong * alive, 0, 0, null, 3);
     for (let i = count(3.2 * alive * (B('sparks', 0) ? 1.6 : 1), 'dust'); i > 0; i -= 1) {
       const a = rand(0, TAU);
       fly(Math.cos(a) * 0.1, cy + Math.sin(a) * 0.1, Math.cos(a) * rand(0.1, 0.3), Math.sin(a) * rand(0.1, 0.3) + 0.12, rand(1.8, 3.4), rand(0.007, 0.014), 2);
     }
     return {
-      lift: 1.1, draft: [0.03, 0.3], lean: [0, 0, 0, 0], swirl: 3, wild: 0.7, stiff: 0.8, drive: 16, cool: 1.7, coolHot: 0.3, damp: 0.6, stretch: 0, fiber: 0.15, silk: 0.012, veil: 0.2, glow: 0.7, soot: 0, smoke: 0, mottle: 0.3, bed: 0.75, root: 0, aura: 1.5,
-      thick: [0.85, 1.2], tone: [1.9, 1.5, 1.02], hair: [1.1, 3.4, 1.8, 0.16]
+      lift: 0.7, draft: [0.02, 0.4], lean: [0, 0, 0, 0], swirl: 0, wild: 0, stiff: 0.6, drive: 40, cool: 1.7, coolHot: 0.3, damp: 0.6, stretch: 0, fiber: 0.15, silk: 0.014, veil: 0.2, glow: 0.8, soot: 0, smoke: 0, mottle: 0.25, bed: 0.75, root: 0, aura: 1.8,
+      thick: [0.9, 1.15], tone: [1.8, 1.5, 1.04], round: [toU(0), toV(cy), 4], hair: [1, 3.4, 1.9, 0.04], halo: [255, 184, 104]
     };
   }
 
@@ -1199,6 +1362,7 @@
     fall: [0, 0], // 寒氣往兩旁流、往下沉的速度（畫布／秒）
     floor: 0,
     hair: [0.6, 3.4, 1, 0.32], // 跟著氣流走的細絲：多明顯、橫的多細、直的多細、邊緣散開多少
+    round: [0, 0, 0], // 細絲從哪裡往外放射（畫布座標）、繞一圈排幾張紋理；0 是一般由下往上的火
     fiber: 0.7, // 火根冒得均不均勻：越大，火裡一絲一絲的紋理越明顯
     silk: 0.02, // 順著氣流抹開多久（秒）
     veil: 0.35, // 前面的火舌擋住後面多少
@@ -1212,6 +1376,7 @@
     mist: 0,
     tip: [0.2, 0], // 越往上顏色越往外焰靠：從多高開始、多少
     glow: 0.72, // 光暈（貼著火的一圈）
+    halo: null, // 光暈的顏色（沒寫就是火本身的顏色）
     aura: 2, // 照亮整個火環裡面的餘光
     smoke: 0.28,
     exposure: 1.05,
@@ -1317,7 +1482,9 @@
 
     const colors = dress(env.colors);
     if (name === 'aurora') colors.dark = [104, 58, 232]; // 火尖不是暗掉，是變紫
-    if (name === 'pure-spark') colors.dark = [168, 66, 6]; // 很淡的黃，暗下去會發綠；換成深金，接到火的那一圈才漂亮
+    if (name === 'phoenix') Object.assign(colors, { secondary: [255, 98, 76], dark: [172, 22, 72] }); // 金色往外先燒成朱紅，羽尖是深深的洋紅
+    if (name === 'dawn') Object.assign(colors, { primary: [255, 212, 114], secondary: [255, 134, 60], dark: [196, 40, 34] }); // 熔金往外燒成橘，外圍是朝霞的緋紅
+    if (name === 'pure-spark') Object.assign(colors, { primary: [255, 226, 158], secondary: [255, 166, 62], dark: [206, 74, 20] }); // 很淡的黃，暗下去會發綠；往暖的金色走，邊緣是琥珀
     const drawn = sim.frame({
       size: env.width * (env.dpr || 1), dt: DT, time: T, span: SPAN, params: p, colors,
       second: env.colorsB ? dress(env.colorsB) : null,

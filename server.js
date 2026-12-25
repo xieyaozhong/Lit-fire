@@ -1010,7 +1010,7 @@ function serveManifest(req, res, url) {
   // 沒有指定顏色時，使用「換圖示」存下的選擇（cookie），否則用預設火焰。
   const key = lookKey(parseLook(url.searchParams.get('c') || readCookie(req, 'fp_icon')));
   const icon = (size, purpose) => ({
-    src: `/flame-icon.png?c=${key}&s=${size}${purpose === 'maskable' ? '&m=1' : ''}&v=6`,
+    src: `/flame-icon.png?c=${key}&s=${size}${purpose === 'maskable' ? '&m=1' : ''}&v=7`,
     sizes: `${size}x${size}`,
     type: 'image/png',
     purpose

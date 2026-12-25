@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'fire-passing-shell-v89';
+const CACHE_NAME = 'fire-passing-shell-v90';
 const DISABLED_LEGACY_SCRIPTS = new Set([
   '/stable-flame-engine.js',
   '/stable-flame-engine-v2.js',
@@ -55,7 +55,7 @@ const APP_SHELL = [
   '/pwa-install.js?v=3',
   '/codex-fires.webp',
   '/icon.svg',
-  '/flame-icon.png?s=180&v=6'
+  '/flame-icon.png?s=180&v=7'
 ];
 
 self.addEventListener('install', (event) => {
