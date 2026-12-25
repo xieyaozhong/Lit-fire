@@ -84,7 +84,7 @@
       { id: 'dark-eclipse', label: '蝕影', chance: .08, style: 'b', glow: '162,146,218', hue: 9, speed: 4.1, ringSpeed: 4.43, flashSpeed: 2.95, scale: 1.025, brightness: 1.11, saturate: 1.06 }
     ],
     'pure-spark': [
-      { id: 'pure-spark-sacred', label: '聖輝', chance: .15, style: 'a', glow: '255,244,187', hue: 2, speed: 2.25, ringSpeed: 2.43, flashSpeed: 1.76, scale: 1.065, brightness: 1.3, saturate: 1.0 },
+      { id: 'pure-spark-sacred', label: '聖輝', chance: .15, style: 'a', glow: '255,244,187', hue: -1, speed: 2.25, ringSpeed: 2.43, flashSpeed: 1.76, scale: 1.065, brightness: 1.3, saturate: 1.0 },
       { id: 'pure-spark-nova', label: '星核', chance: .07, style: 'b', glow: '255,216,118', hue: -6, speed: 1.85, ringSpeed: 2, flashSpeed: 1.33, scale: 1.085, brightness: 1.38, saturate: 1.0 }
     ],
     moon: [
@@ -92,7 +92,7 @@
       { id: 'moon-new', label: '新月', chance: .1, style: 'b', glow: '150,165,255', hue: 10, speed: 3.9, ringSpeed: 4.2, flashSpeed: 3.1, scale: 1.02, brightness: 1.08, saturate: 1.12 }
     ],
     phoenix: [
-      { id: 'phoenix-rebirth', label: '涅槃', chance: .2, style: 'a', glow: '255,196,92', hue: 9, speed: 2.3, ringSpeed: 2.5, flashSpeed: 1.8, scale: 1.045, brightness: 1.2, saturate: 1.12 },
+      { id: 'phoenix-rebirth', label: '涅槃', chance: .2, style: 'a', glow: '255,196,92', hue: 4, speed: 2.3, ringSpeed: 2.5, flashSpeed: 1.8, scale: 1.045, brightness: 1.2, saturate: 1.12 },
       { id: 'phoenix-crimson', label: '赤羽', chance: .1, style: 'b', glow: '255,96,120', hue: -9, speed: 2.0, ringSpeed: 2.2, flashSpeed: 1.6, scale: 1.05, brightness: 1.16, saturate: 1.2 }
     ],
     sakura: [
@@ -157,12 +157,12 @@
     'dawn-rosy': { note: '日出更慢，天邊那一排火燒得更紅、更旺', burn: { tempo: 0.72, horizon: 1.9, cool: 0.15 } },
     'dark-abyss': { note: '黑火更濃、更沉，像深不見底的深淵', burn: { shadow: 1.6, height: 0.8, tempo: 0.8 } },
     'dark-eclipse': { note: '黑火燒得更高，紫色餘燼飄得到處都是', burn: { shadow: 0.8, height: 1.25, embers: 10, flicker: 1.3 } },
-    'pure-spark-sacred': { note: '星星更大，四道尖端伸得更長，幾乎不晃', burn: { star: 1.4, tempo: 0.85 } },
+    'pure-spark-sacred': { note: '火拔得更高、更亮，幾乎不晃', burn: { star: 1.4, tempo: 0.85 } },
     'pure-spark-nova': { note: '火心像恆星一樣脈動，每次脈動都噴出火星', burn: { pulse: 0.35, pulsePeriod: 1.6, star: 1.2, sparks: 6, density: 1.2 } },
     'moon-full': { note: '月亮大部分時間都是滿的，一整輪都是流動的火絲', burn: { fullness: 2.6 } },
     'moon-new': { note: '月亮只盈到一彎細細的月牙，周圍飄著餘燼', burn: { fullness: 0.55, tempo: 0.8, embers: 6 } },
     'phoenix-rebirth': { note: '涅槃來得更頻繁，一次次燒成餘燼又猛然復燃', burn: { tempo: 1.5, sparks: 4 } },
-    'phoenix-crimson': { note: '火翼更大、拍得更有力，羽毛燒成深深的赤紅', burn: { wings: 1.5 } },
+    'phoenix-crimson': { note: '火翼更大、舉得更高、沉得更低，整把火燒成深深的赤紅', burn: { wings: 1.5 } },
     'sakura-night': { note: '夜裡的櫻火，風很輕，一小片一小片的火慢慢地飄', burn: { petals: 0.6, gust: 0.5, tempo: 0.75, cool: 0.1 } },
     'sakura-haze': { note: '風大了，花瓣一樣的小火一陣陣吹滿整個火環', burn: { petals: 2, gust: 1.4 } },
     'galaxy-milkyway': { note: '火旋得更慢、更寬，像一整條銀河', burn: { spin: 0.65, funnel: 1.3 } },

@@ -17,8 +17,8 @@ const CELL = compare ? 130 : 240;
 // 每種火拍第幾秒的樣子
 const AT = {
   ember: 3.6, azure: 3.6, dream: 4.9, forest: 4.6, spark: 3.6, rainbow: 3.6, frost: 3,
-  thunder: 1.2, tide: 2.1, moon: 1.5, phoenix: 5.9, heart: 3.6, echo: 2.4, 'blue-party': 2.4,
-  dawn: 6.6, sakura: 3.8, galaxy: 4.6, dark: 3.6, 'pure-spark': 6.35, aurora: 4.2, flint: 2.4
+  thunder: 1.2, tide: 2.1, moon: 1.5, phoenix: 3.5, heart: 3.6, echo: 2.4, 'blue-party': 2.4,
+  dawn: 3.8, sakura: 3.8, galaxy: 4.6, dark: 3.6, 'pure-spark': 2, aurora: 4.2, flint: 2.4
 };
 const TIMES = [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0, 4.4, 4.8, 5.2];
 
