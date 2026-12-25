@@ -540,47 +540,50 @@
     };
   }
 
-  /** 月輪火：火自己燒成一輪月亮。亮的那一側是滿滿流動的火絲，暗的那一側只剩一圈細細的火；慢慢地盈，慢慢地虧。 */
+  /**
+   * 月輪火：一整圈的火從炭裡往外鼓出來、再往上收攏，就是一輪滿月。它不是一直都燒滿：先從右邊的一彎開始，
+   * 火一道一道往左燒過去，慢慢盈滿；再從右邊開始熄，剩左邊的一彎，最後只留炭上一小簇，等著再盈起來。
+   */
   function moon() {
-    const phase = (T / 16 + 0.16) % 1;
+    const phase = (T / 18 + 0.13) % 1;
     const ease = (x) => (1 - Math.cos(Math.PI * x)) / 2;
     const fullness = B('fullness', 1);
-    let reach = phase < 0.5 ? ease(phase * 2) : 1 - ease((phase - 0.5) * 2);
-    reach = fullness >= 1 ? 1 - (1 - reach) ** fullness : reach * fullness;
-    const r = 0.5 * Math.min(1.08, 0.35 + 0.65 * vigor);
-    const cy = CENTER + 0.03;
-    const shadow = (phase < 0.5 ? -1 : 1) * (0.2 + reach * 1.95) * r; // 影子圓的圓心：移開多少，就露出多少
-    const litAt = (x, y) => clamp((Math.hypot(x - shadow, y) - r * 0.97) / (r * 0.12));
-    let litPart = 0;
-    // 月面：鋪滿一層火，繞著月亮慢慢流
-    for (let ring = 0; ring < 5; ring += 1) {
-      const q = r * (0.05 + ring * 0.2);
-      const n = ring ? ring * 7 : 1;
-      for (let i = 0; i < n; i += 1) {
-        const a = (i / n) * TAU + ring * 0.7 + T * 0.1;
+    let lit = (phase < 0.5 ? ease(phase * 2) : 1 - ease((phase - 0.5) * 2)) ** 1.3; // 月牙的時候久一點
+    lit = fullness >= 1 ? 1 - (1 - lit) ** fullness : lit * fullness;
+    const side = phase < 0.5 ? 1 : -1; // 漸盈的時候亮右邊，漸虧的時候亮左邊
+    const k = 1 - 2 * lit; // 明暗交界：1 是全暗、0 是半月、-1 是滿月
+    const r = 0.6 * Math.min(1.05, 0.35 + 0.65 * vigor);
+    const cy = r * 0.82;
+    const from = Math.asin(-0.82);
+    const land = (x) => -0.13 * x * x;
+    const STRANDS = 9;
+    const gap = ((1 - k) * r) / STRANDS;
+    const size = clamp(gap * 1.12, 0.036, 0.11);
+    const n = Math.round(2.6 / Math.min(size * 0.7, 0.05));
+    const strong = clamp(lit * 7) * Math.min(1, 0.3 + gap / 0.05);
+    for (let j = 0; j < STRANDS; j += 1) {
+      const s = (j + 0.5) / STRANDS; // 0 明暗交界、1 月亮的邊
+      const f = k + (1 - k) * s;
+      const limb = Math.abs(f) ** 1.6;
+      for (let i = 0; i <= n; i += 1) {
+        const u = i / n;
+        const a = from + (Math.PI / 2 - from) * u;
         const [c, d] = [Math.cos(a), Math.sin(a)];
-        const lit = litAt(c * q, d * q);
-        litPart += lit / 71;
-        if (lit <= 0.01) continue;
-        const beat = wave(T * 0.6 + i * 1.7 + ring * 5);
-        const go = 0.2 + 0.6 * (ring / 4);
-        put(c * q, cy + d * q, 0.15, lit * (0.12 + 0.34 * beat * beat), -d * go, c * go, null, (i + ring) % 3);
+        const shake = 1 + 0.12 * u * (wave(T * 1.3 - u * 5 + j * 5) - 0.5);
+        const vx = -side * f * d;
+        const m = Math.hypot(vx, c) || 1;
+        const x = side * f * r * c * shake;
+        const flame = wave(T * 1.5 - u * 4.5 + j * 7.3);
+        const go = 0.8 + 0.6 * u; // 越往上流得越快，尖端才會收成一點
+        put(x, cy + r * d + land(x) * (1 - u), size * (0.8 + 0.4 * flame) * (0.6 + 0.4 * c), (0.21 + 0.21 * limb) * (1 - clamp((u - 0.6) / 0.38) ** 1.5) * strong * (0.6 + 0.7 * flame), (vx / m) * go, (c / m) * go + 0.08, null, j === STRANDS - 1 ? 3 : j % 4);
       }
     }
-    // 月緣：一圈穩穩的細火；亮的那一側旺，火舌貼著弧線往上舔
-    const n = 132;
-    for (let i = 0; i < n; i += 1) {
-      const a = (i / n) * TAU;
-      const [c, d] = [Math.cos(a), Math.sin(a)];
-      const lit = litAt(c * r, d * r);
-      const flick = wave(T * 2 + i * 0.6);
-      put(c * r, cy + d * r, 0.022 + 0.012 * lit, 0.1 + lit * (0.5 + 0.6 * flick ** 1.4), -d * 0.5 + c * 0.12, c * 0.5 + d * 0.12 + 0.12 * lit, null, 3);
-      if (lit > 0.4 && d > -0.2) put(c * r, cy + d * r, 0.03, lit * 0.55 * flick * flick * (0.5 + 0.5 * d), c * 0.25, 0.4, null, i % 2);
-    }
-    embers(1 + 1.6 * litPart, { w: 0.5, y: [0.5, 1.1], kind: 2, up: 0.2 });
+    // 炭上的火根：亮的那一側燒得旺；月亮全暗的時候，就只剩這一簇，等著再盈起來
+    hearth({ x: side * 0.17 * (1 + k) * r, w: 0.24, heat: 0.52 - 0.2 * lit, rise: 0.8, size: 0.082, n: 10, lick: 0.8 });
+    embers(1.4 + B('embers', 0) * 0.2, { w: 0.4, y: [0.3, 1.1], kind: 2, up: 0.2 });
     return {
-      lift: 2.4, draft: [0.08, 0.6], stretch: 1, swirl: 6, wild: 1.5, stiff: 1.6, drive: 14, cool: 1.8, coolHot: 0.24, fiber: 0.3, soot: 0.15, bed: 0.6, root: 0, glow: 0.62, aura: 1.2, mottle: 0.9, lean: [0, 0, 0, 0],
-      thick: [0.95, 1.45], tone: [2.3, 1.3, 1.05], hair: [1.1, 2.6, 1.6, 0.16]
+      ...CAMP, lift: 2.8, draft: [0.06, 0.6], stretch: 1, stiff: 0.6, swirl: 4.5, wild: 1.4, cool: 1.6, coolHot: 0.25, drive: 20, lean: [0, 0, 0, 0],
+      thick: [0.78, 1.04], tone: [1.9, 1.45, 1.06], rootGain: 0, root: 0.03, hair: [0.55, 3, 1.1, 0.18], glow: 0.7, aura: 1.6
     };
   }
 
@@ -678,45 +681,50 @@
     return { ...CAMP, air: [1, 1, 1, 0.06], chill: [1, 1, 1, 2.4], lift: 8, stiff: 3.2, wild: 4.4, cool: 1.25, coolHot: 0.2, draft: [0.68, 0.44], wind: [g * 3.6, 0], soot: 0.15, glow: 0.7, thick: [0.82, 1.25], tone: [2.4, 1.7, 1.06], hair: [0.75, 3, 1.1, 0.26] };
   }
 
-  /** 星河火：火捲成一座斜斜旋轉的星系。兩條旋臂是被轉動拉長的火絲，越往外越細，散成點點火星。 */
+  /**
+   * 星河火：火流成一條河。它從炭裡湧出來，寬寬地往天上流，中間被一道彎彎的暗帶分成兩股，
+   * 無數火星在裡面一閃一閃地跟著流；整條河慢慢地從這一邊轉到另一邊，像一整夜的銀河。
+   */
   function galaxy() {
     const spin = B('spin', 1);
-    const size = 0.86 * Math.min(1.06, B('funnel', 1) ** 0.4) * Math.min(1.08, 0.4 + 0.6 * vigor);
-    const flat = 0.56; // 斜著看，壓扁多少
-    state.angle = (state.angle ?? 0) + DT * 0.95 * spin;
-    const [ca, sa] = [Math.cos(-0.3), Math.sin(-0.3)];
-    const place = (r, a) => {
-      const qx = Math.cos(a) * r * size;
-      const qy = Math.sin(a) * r * size * flat;
-      return [ca * qx - sa * qy, sa * qx + ca * qy];
+    const full = Math.min(1.06, 0.35 + 0.65 * vigor);
+    const wide = Math.sqrt(B('funnel', 1));
+    const swing = Math.sin(T * 0.22 * spin + 0.9); // 整條河慢慢地轉向，像一整夜的銀河
+    const river = (u) => [swing * 0.48 * u ** 1.3 + (0.1 + 0.16 * (1 - swing * swing)) * Math.sin(Math.min(1, u * 2.2) * Math.PI * 0.5) * Math.sin(u * 5.4 - T * 0.55 * spin), 0.02 + 1.3 * full * u]; // 越接近直立，彎得越明顯
+    const half = (u) => (0.14 + 0.19 * u) * wide;
+    const rift = (u) => 0.38 * Math.sin(u * 3.4 - T * 0.35 * spin + 1); // 河中間那道暗帶在哪裡
+    const flow = (u) => {
+      const [x, y] = river(u);
+      const [x2, y2] = river(u + 0.02);
+      const m = Math.hypot(x2 - x, y2 - y) || 1;
+      return [x, y, (x2 - x) / m, (y2 - y) / m];
     };
-    const cy = CENTER + 0.04;
-    for (let arm = 0; arm < 4; arm += 1) {
-      const main = arm < 2; // 兩條主臂，中間各夾一條淡淡的
-      const steps = main ? 92 : 54;
-      for (let i = 0; i < steps; i += 1) {
-        const u = i / (steps - 1);
-        const r = 0.06 + u ** 1.15 * (main ? 0.94 : 0.74);
-        const a = state.angle - 2.6 * Math.log(r + 0.1) + (main ? arm : arm - 1.5) * Math.PI;
-        const off = (chance(i * 3.7 + arm * 91) - 0.5) * 0.09 * (0.3 + r); // 旋臂是一大片散開的火，不是一條管子
-        const [x, y] = place(r + off, a);
-        const [nx, ny] = place(r + off, a + 0.02);
-        const v = (1.7 * spin * (0.4 + 0.75 * r)) / 0.02;
-        const heat = (main ? 0.66 - 0.36 * r : 0.26 - 0.12 * r) * Math.min(1, 0.35 + r * 2) * (0.5 + 0.75 * wave(T * 0.9 + i * 0.22 + arm * 40));
-        put(x, cy + y, (main ? 0.062 : 0.045) * (1.15 - 0.45 * r), heat * 0.8, (nx - x) * v, (ny - y) * v, arm % 2, Math.sin(a) < 0 ? 2 + (i % 2) : i % 2); // 近的這一半在前面
-        if (r > 0.45 && Math.random() < DT * 0.5 * spin * (main ? 1 : 0.4)) fly(x, cy + y, (nx - x) * v * 1.2, (ny - y) * v * 1.2, rand(1, 2.4), rand(0.008, 0.018), Math.random() < 0.5 ? 2 : 1);
+    hearth({ w: 0.2, heat: 0.5, rise: 1.3, size: 0.09, n: 8 });
+    const STRANDS = 15;
+    for (let i = 0; i <= 22; i += 1) {
+      const u = (i / 22) * 1.08;
+      const [x, y, c, d] = flow(u);
+      const gap = rift(u);
+      const fade = 1 - clamp((u - 0.62) / 0.46) ** 1.6;
+      for (let j = 0; j < STRANDS; j += 1) {
+        const e = (j / (STRANDS - 1)) * 2 - 1;
+        const w = e * half(u);
+        const dark = 1 - 0.92 * clamp((u - 0.14) / 0.25) * Math.exp(-(((e - gap) / 0.17) ** 2));
+        const cloud = 0.36 + 1.5 * wave(e * 2.6 + u * 3.4 - T * 0.6 * spin + 60) * wave(j * 5.1 + u * 5 - T * 1.1 * spin);
+        put(x + d * w, y - c * w, 0.064 + 0.02 * u, (1 - 0.8 * e * e) * (0.52 - 0.12 * u) * fade * dark * cloud, c * 0.8 * spin, d * 0.8 * spin, e > gap ? 1 : 0, j % 4);
       }
     }
-    // 星系的中心：一團最亮的火
-    for (let i = 0; i < 6; i += 1) {
-      const a = state.angle * 1.6 + (i / 6) * TAU;
-      const [x, y] = place(0.075, a);
-      put(x, cy + y, 0.05, 0.62, -Math.sin(a) * 0.6 * spin, Math.cos(a) * 0.4 * spin, i % 2, 1 + (i % 3));
+    // 河裡的星：被捲進火裡一起往上流的火星，有的大、大多很小
+    for (let i = count(170 * clamp(vigor), 'star'); i > 0; i -= 1) {
+      const u = rand(0.06, 1);
+      const [x, y, c, d] = flow(u);
+      const w = (rand(-1, 1) + rand(-1, 1)) * 0.6 * half(u);
+      const v = rand(0.12, 0.5) * spin;
+      fly(x + d * w, y - c * w, c * v + rand(-0.04, 0.04), d * v, rand(1.2, 3), 0.005 + 0.014 * Math.random() ** 2.4, Math.random() < 0.8 ? 2 : 1);
     }
-    put(0, cy, 0.052, 1.15, 0, 0, null, 2);
     return {
-      lift: 0.2, draft: [0, 0.4], stretch: 0, swirl: 4, wild: 1.2, stiff: 0, cool: 0.95, coolHot: 0.3, damp: 1.2, drive: 20, soot: 0.15, bed: 0.55, root: 0, glow: 0.6, aura: 1.2, mottle: 1.5, fiber: 0.5, lean: [0, 0, 0, 0],
-      thick: [1, 1.5], hair: [1.1, 2.4, 3, 0.22]
+      ...CAMP, lift: 2.4, draft: [0.03, 0.9], stretch: 1, stiff: 0.4, swirl: 6, wild: 1.6, cool: 1, coolHot: 0.25, drive: 16, lean: [0, 0, 0, 0],
+      thick: [0.8, 1.1], tone: [2, 1.4, 1.06], rootGain: 0, root: 0.04, hair: [0.8, 3, 1.1, 0.2], glow: 0.8, aura: 1.8
     };
   }
 
@@ -1302,6 +1310,8 @@
 
     const colors = dress(env.colors);
     if (name === 'aurora') colors.dark = [104, 58, 232]; // 火尖不是暗掉，是變紫
+    if (name === 'galaxy') Object.assign(colors, { secondary: [122, 104, 255], dark: [66, 30, 176] }); // 銀紫往外燒成很深的紫
+    if (name === 'moon') Object.assign(colors, { light: [238, 244, 255], primary: [188, 208, 255], secondary: [118, 146, 255], dark: [44, 58, 184] }); // 銀白往外燒成月夜的藍；太淡的顏色暗下去會變灰
     if (name === 'phoenix') Object.assign(colors, { primary: [255, 198, 88], secondary: [255, 104, 50], dark: [168, 24, 22] }); // 金色往外燒成橘紅，火尖是暗紅
     if (name === 'dawn') Object.assign(colors, { primary: [255, 206, 104], secondary: [255, 118, 42], dark: [188, 30, 22] }); // 熔金往外燒成橘，外圍是朝霞的紅
     if (name === 'pure-spark') Object.assign(colors, { light: [255, 243, 210], primary: [255, 226, 158], secondary: [255, 166, 62], dark: [206, 74, 20] }); // 很淡的黃，暗下去會發綠；往暖的金色走，邊緣是琥珀
