@@ -168,8 +168,9 @@
   window.addEventListener('devicemotion', (event) => {
     const g = event.accelerationIncludingGravity;
     if (!g || g.x == null) return;
-    tilt.tx = clamp(g.x / 9.8, -1, 1);
-    tilt.ty = clamp((g.y || 0) / 9.8 + 0.6, -1, 1);
+    const sky = window.firePassDevice.sky(g);
+    tilt.tx = clamp(sky.x / 9.8, -1, 1);
+    tilt.ty = clamp(0.6 - sky.y / 9.8, -1, 1);
   }, { passive: true });
 
   // ---------- 點著、熄滅、換火的光 ----------
@@ -388,7 +389,7 @@
     const description = document.getElementById('flameDescription')?.textContent.trim() || '';
     caption.querySelector('strong').textContent = lit ? name : '黑暗之中';
     caption.querySelector('p').textContent = lit ? (description.includes('。') ? `${description.split('。')[0]}。` : description) : '用你的節奏敲亮炭火，停手後，火就會在黑暗裡亮起來。';
-    caption.querySelector('small').textContent = lit ? '輕點空白處隱藏文字，輕碰另一支手機也能傳火' : '輕點空白處隱藏文字';
+    caption.querySelector('small').textContent = lit ? '輕點空白處隱藏文字，這時輕碰對方也能傳火' : '輕點空白處隱藏文字';
   }
   const nameNode = document.getElementById('flameName');
   if (nameNode) new MutationObserver(() => document.body.classList.contains('immersive') && fillCaption()).observe(nameNode, { childList: true, characterData: true, subtree: true });

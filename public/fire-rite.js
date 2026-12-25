@@ -317,7 +317,7 @@
       later(() => { hearth.gain = 1; }, 400);
     };
     const start = (event) => {
-      if (resetButton.disabled || holding || (event.button ?? 0) > 0) return;
+      if (resetButton.disabled || holding || (event.button ?? 0) > 0 || Math.max(event.width || 0, event.height || 0) > 100) return; // 比手指大得多的，是疊上來的手機
       startedAt = performance.now();
       resetButton.classList.add('holding');
       if (label) label.textContent = '按住…';
@@ -349,6 +349,7 @@
     resetButton.addEventListener('pointerdown', start);
     resetButton.addEventListener('pointerup', stop);
     resetButton.addEventListener('pointercancel', stop);
+    window.addEventListener('firepass:covered', stop);
     resetButton.addEventListener('contextmenu', (event) => event.preventDefault());
     // 短按不算；鍵盤與輔助工具的「按一下」（detail 為 0）直接熄滅
     window.addEventListener('click', (event) => {

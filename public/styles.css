@@ -480,14 +480,14 @@ html:not(.fire-lit) .quiet-button .i { color: var(--ash-dim); }
 }
 html.fire-lit .status-icon { color: rgb(var(--fire-light-rgb)); box-shadow: inset 0 -8px 16px -6px rgba(var(--fire-rgb), .75), inset 0 1px 0 rgba(255, 255, 255, .13), 0 0 0 1px #000; }
 .transfer-status strong { display: block; font: 600 1.24rem/1.5 var(--serif); letter-spacing: .1em; }
-.transfer-status p { margin-top: 2px; color: var(--ash); font-size: .93rem; line-height: 1.75; }
+.transfer-status p { margin-top: 2px; color: var(--ash); font-size: .93rem; line-height: 1.75; text-wrap: balance; }
 .transfer-status.searching .status-icon .i { animation: turn 1s linear infinite; }
 .transfer-status.success .status-icon { color: #fff6e6; box-shadow: 0 0 0 1px #000, 0 0 26px rgba(var(--fire-rgb), .9), inset 0 0 18px rgba(var(--fire-rgb), .9); }
 
 .motion-card { display: grid; gap: 14px; margin-top: 18px; }
 .motion-visual { display: grid; grid-template-columns: 46px 1fr; gap: 14px; align-items: center; }
 .motion-visual strong { display: block; font-weight: 600; font-size: .98rem; line-height: 1.5; }
-.motion-visual p { color: var(--ash); font-size: .88rem; line-height: 1.65; }
+.motion-visual p { color: var(--ash); font-size: .88rem; line-height: 1.65; text-wrap: balance; }
 .motion-orb {
   justify-self: center;
   width: 18px; height: 18px; border-radius: 50%;
@@ -831,6 +831,33 @@ body.immersive #ignitionStage {
   animation: immersive-in 1s ease both;
 }
 @keyframes immersive-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+/* ---------- 平板 ---------- */
+/* 直放：同一個版面，火環和字放大 */
+@media (min-width: 700px) and (min-height: 540px) {
+  :root { --ring: min(62vw, 480px, 42vh); --ring: min(62vw, 480px, 42svh); }
+  html { font-size: 112.5%; }
+  body[data-stage='join'] { --ring: max(240px, min(62vw, 480px, 100vh - 500px)); --ring: max(240px, min(62vw, 480px, 100svh - 500px)); }
+  .app-shell { width: min(100%, 600px); }
+  .ignition-text { font-size: 1.34rem; }
+}
+/* 橫放：左邊是火，右邊是字。火環一直停在畫面中間，傳火的狀態不必往下捲就看得到 */
+@media (min-width: 900px) and (min-height: 540px) and (orientation: landscape) {
+  :root, body[data-stage='join'] { --ring: min(42vw, 480px, 64vh); --ring: min(42vw, 480px, 64svh); }
+  .app-shell {
+    display: grid;
+    grid-template: auto minmax(calc(100vh - 116px), auto) / minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(calc(100svh - 116px), auto);
+    column-gap: clamp(24px, 5vw, 72px);
+    width: min(100%, 1120px);
+  }
+  .topbar { grid-column: 1 / -1; }
+  .hearth { position: sticky; top: calc(50vh - var(--ring) * .535); top: calc(50svh - var(--ring) * .535); align-self: start; justify-self: center; width: calc(var(--ring) * 1.16); }
+  .join-panel, .experience { grid-column: 2; align-self: center; min-width: 0; padding: 0; }
+  .pwa-install-card { grid-column: 2; }
+  .wake-gate { align-content: center; padding: 24px 5vw 24px calc(50% + 2vw); }
+  .rite-caption { top: 0; left: 52%; align-content: center; padding: 24px 5vw 24px 2vw; }
+}
 
 @keyframes turn { to { transform: rotate(360deg); } }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(44px); } to { opacity: 1; transform: none; } }

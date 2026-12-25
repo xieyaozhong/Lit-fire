@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { flameIconPng, parseLook, lookKey, parseSize } = require('./flame-icon');
-const { readTouch, readHint, compareTouch } = require('./touch-match');
+const { readTouch, readHint, compareTouch, compareKnock } = require('./touch-match');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -18,6 +18,7 @@ const REMOTE_GRACE_MS = 320;
 // 火環重疊：手機感應到「輕輕靠上」之後，等對方的報告（或輪詢帶來的線索）多久
 const TOUCH_WINDOW_MS = 1500;
 const TOUCH_COOLDOWN_MS = 6000; // 剛疊過的同一對，還疊著的時候不再算一次
+const MET_TTL_MS = 1000 * 60 * 45; // 碰過面的兩台，這段時間內就算網路不同也認得
 const HINT_TTL_MS = 2600;
 const FUSION_MAX_PARTS = 6;
 const LINEAGE_MAX = 12; // 一把火最多記得前面幾雙手的名字
@@ -566,8 +567,8 @@ function handleBump(req, res, room, device, body) {
 
   const self = { device, room, at: now, ip, res, timer: null, done: false, conflictReason: '' };
   // 疊得重一點，一支可能感覺像敲、另一支只覺得輕輕一頓：把姿勢也記下來，兩種都能互相比對
-  self.touch = body.touch ? readTouch({ ...body.touch, trip: body.trip }, now) : null;
-  const isLocal = (entry) => sameplace(self, entry);
+  self.touch = body.touch ? readTouch({ trip: body.trip, ...body.touch }, now) : null;
+  const isLocal = (entry) => sameplace(self, entry) || met(self, entry);
   const candidates = [...pendingBumps.values()]
     .filter((entry) => !entry.done && entry.device.id !== device.id)
     .filter((entry) => now - entry.at <= BUMP_WINDOW_MS)
@@ -617,6 +618,16 @@ function handleBump(req, res, room, device, body) {
 }
 
 const sameplace = (a, b) => Boolean(a.ip && a.ip === b.ip) || (a.room === b.room && a.room.code !== LOBBY_CODE);
+/** 不久前才碰過（手機用行動網路、平板用 Wi-Fi 時，看網路認不出是在一起的）。 */
+const met = (a, b) => Date.now() - (a.device.met?.get(b.device.id) || 0) < MET_TTL_MS;
+function remember(a, b) {
+  for (const [me, other] of [[a.device, b.device], [b.device, a.device]]) {
+    me.met = me.met || new Map();
+    me.met.delete(other.id); // 重新放到最後面
+    me.met.set(other.id, Date.now());
+    if (me.met.size > 12) me.met.delete(me.met.keys().next().value);
+  }
+}
 
 /** 線上除了這兩支，還有沒有別人。 */
 function onlyTwo(a, b) {
@@ -629,7 +640,15 @@ function onlyTwo(a, b) {
   return true;
 }
 
-/** 在這些手機裡，找出和 self 疊在一起的那一支；找到就傳火，回傳 true。 */
+/** 兩份報告是不是同一次碰觸：疊在一起，或是敲在一起。 */
+function compareReports(a, b) {
+  const near = sameplace(a, b) || met(a, b) || onlyTwo(a, b);
+  // 剛碰到就送來的「輕輕一震」還不知道之後有沒有一起晃，不能用來認「疊著」
+  const stacked = a.touch.knock || b.touch.knock ? null : compareTouch(a.touch, b.touch, { near });
+  return stacked?.ok ? stacked : compareKnock(a.touch, b.touch, { near });
+}
+
+/** 在這些手機和平板裡，找出和 self 碰在一起的那一台；找到就傳火，回傳 true。 */
 function matchTouch(self, others) {
   const now = Date.now();
   let best = null;
@@ -637,11 +656,13 @@ function matchTouch(self, others) {
     if (other.done || !other.touch || other.device === self.device) continue;
     if (other.room.devices.get(other.device.id) !== other.device) continue;
     if (now - Math.max(self.device.matchedAt || 0, other.device.matchedAt || 0) < MATCH_COOLDOWN_MS) continue;
-    if (self.device.stacked?.id === other.device.id && now - self.device.stacked.at < TOUCH_COOLDOWN_MS) continue;
-    const seen = compareTouch(self.touch, other.touch, { near: sameplace(self, other) || onlyTwo(self, other) });
+    const seen = compareReports(self, other);
     if (!seen.ok || (best && best.seen.score >= seen.score)) continue;
+    // 剛疊過的同一對，拿開時也會碰一下；重重敲的不在此限
+    const hard = seen.knock && Math.max(self.touch.jolt, other.touch.jolt) >= 7;
+    if (self.device.stacked?.id === other.device.id && now - self.device.stacked.at < (hard ? 2600 : TOUCH_COOLDOWN_MS)) continue;
     // 同一下碰撞只算一次（剛剛已經用「敲」配對過，或是同一份線索又送來）
-    if ([self, other].some((it) => Math.abs(seen.at - (it.device.lastContact || 0)) < 600)) continue;
+    if ([self, other].some((it) => Math.abs(seen.at - (it.device.lastContact || 0)) < (seen.knock ? 420 : 600))) continue;
     const roles = resolveRoles(self.device, other.device);
     // 火只是傳過去的話，認錯了也不要緊；兩把火都會變（或兩支都沒有火）的時候，要很有把握才做
     if ((roles.reason || roles.fuse || roles.split || roles.swap || roles.kindle) && !seen.sure) continue;
@@ -653,8 +674,8 @@ function matchTouch(self, others) {
 }
 
 /**
- * 火環重疊：手機感應到輕輕靠上，送來姿勢和轉動的報告。
- * 找不到疊在一起的另一支就安靜地回應，不打擾任何人（放下手機、換手拿，也會輕輕一頓）。
+ * 感應到輕輕靠上（火環重疊，帶著姿勢和轉動），或是輕輕一震（被敲到，但是平板太重、還不到「敲」的力道）。
+ * 找不到碰在一起的另一台就安靜地回應，不打擾任何人（放下手機、換手拿，也會輕輕一頓）。
  */
 function handleTouch(req, res, room, device, body) {
   const now = Date.now();
@@ -692,7 +713,7 @@ function handleTouch(req, res, room, device, body) {
 /** 輪詢帶來的線索：這支手機覺得「好像輕輕一頓」，看看有沒有人正在找它。 */
 function noteHint(req, room, device, url) {
   const now = Date.now();
-  const touch = readHint(url.searchParams.get('h'), url.searchParams.get('p'), now);
+  const touch = readHint(url.searchParams.get('h'), url.searchParams.get('p'), now, Number(url.searchParams.get('t')));
   if (!touch) return;
   device.ip = clientIp(req);
   device.hint = { at: now, list: [touch, ...(device.hint && now - device.hint.at < HINT_TTL_MS ? device.hint.list : [])].slice(0, 2) };
@@ -710,7 +731,8 @@ function markStacked(transfer, a, b, seen) {
 }
 
 function matchEntries(a, b, seen = null) {
-  matchPair(a, b, seen);
+  matchPair(a, b, seen?.knock ? null : seen);
+  remember(a, b);
   for (const it of [a, b]) {
     it.device.lastContact = seen?.at || Math.max(a.at || 0, b.at || 0);
     // 同一支手機可能同時有「敲」和「疊」兩個請求在等
@@ -816,7 +838,7 @@ async function handleApi(req, res, pathname, url) {
       const device = touchDevice(room, deviceId);
       if (!device) return json(res, 404, { ok: false, error: '裝置已離開房間' });
       if (url.searchParams.has('h')) noteHint(req, room, device, url);
-      return json(res, 200, { ok: true, state: roomState(room, deviceId) });
+      return json(res, 200, { ok: true, now: Date.now(), state: roomState(room, deviceId) }); // now：讓手機和伺服器對時
     }
 
     if (req.method === 'POST' && pathname === '/api/flame') {
@@ -1017,6 +1039,8 @@ function serveManifest(req, res, url) {
   });
   const manifest = {
     ...BASE_MANIFEST,
+    // 手機鎖直的，敲的時候畫面才不會跟著轉；平板常常橫著放、立在桌上，不鎖
+    ...(/Mobile|iPhone/.test(req.headers['user-agent'] || '') ? {} : { orientation: 'any' }),
     icons: [
       icon(192, 'any'),
       icon(512, 'any'),
@@ -1030,7 +1054,7 @@ function serveManifest(req, res, url) {
     'Content-Type': mimeTypes['.webmanifest'],
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-cache',
-    Vary: 'Cookie'
+    Vary: 'Cookie, User-Agent'
   });
   res.end(body);
 }

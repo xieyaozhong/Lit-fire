@@ -10,7 +10,7 @@
     return;
   }
 
-  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isIos = window.firePassDevice.apple; // iPad 也算
   const isSafari = /^((?!crios|fxios|edgios|opios).)*safari/i.test(navigator.userAgent);
   const dismissedAt = Number(localStorage.getItem('litFireInstallDismissedAt') || 0);
   const canShowIosGuide = Date.now() - dismissedAt > 1000 * 60 * 60 * 24 * 7;
@@ -96,7 +96,7 @@
     if (isIos && isSafari && canShowIosGuide) {
       window.setTimeout(() => {
         showCard({
-          title: '安裝到 iPhone 主畫面',
+          title: '把傳火計畫加到主畫面',
           message: '點 Safari 的分享按鈕，再選「加入主畫面」。先點出火焰再加入，圖示就會是你的火。',
           actionLabel: '',
           onAction: null

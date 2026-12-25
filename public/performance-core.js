@@ -5,6 +5,21 @@
   const nativeCancelAnimationFrame = window.cancelAnimationFrame.bind(window);
   // 其他動畫限制在每秒 30 格（省電），火焰本身用原生的更新率，才會順
   window.firePassFrames = { request: nativeRequestAnimationFrame, cancel: nativeCancelAnimationFrame };
+
+  // 手上是什麼裝置。iPad 會說自己是 Mac，要看能不能觸控；平板看螢幕的短邊，和安卓分辨平板的方法一樣
+  const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const tablet = navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) >= 600;
+  window.firePassDevice = {
+    apple,
+    tablet,
+    /** 天空在螢幕的哪一邊（x 往右、y 往上，m/s²）。感測器的座標跟著機身，橫拿時不會跟著畫面轉；iPhone 和 iPad 的正負號又和別人相反。 */
+    sky(g) {
+      const turn = ((window.screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+      const [x, y] = [g.x, g.y].map((v) => (Number(v) || 0) * (apple ? -1 : 1));
+      return { x: x * Math.cos(turn) - y * Math.sin(turn), y: x * Math.sin(turn) + y * Math.cos(turn) };
+    }
+  };
+
   const nativeSetInterval = window.setInterval.bind(window);
   const nativeFetch = window.fetch.bind(window);
   const nativeGetContext = HTMLCanvasElement.prototype.getContext;

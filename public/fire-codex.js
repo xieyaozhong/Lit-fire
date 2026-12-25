@@ -39,7 +39,7 @@
     dawn: '十下：先一下，再兩下、三下、四下',
     'pure-spark': '十一下，愛的鼓勵：兩下、三下、四下、兩下',
     dark: '敲兩下，然後什麼都別做，一直等',
-    flint: '兩個都沒有火的人，用手機連碰兩下'
+    flint: '兩個都沒有火的人，輕輕連碰兩下'
   };
 
   let book = {};
@@ -167,7 +167,7 @@
       group.append(make('h3', '', label), grid);
       nodes.push(group);
     }
-    nodes.push(make('p', 'dialog-note', '火譜存在這支手機裡。清除瀏覽器資料時會一起消失。'));
+    nodes.push(make('p', 'dialog-note', '火譜存在這台裝置裡。清除瀏覽器資料時會一起消失。'));
     dialog.replaceChildren(...nodes);
   }
 

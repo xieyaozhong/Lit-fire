@@ -86,11 +86,11 @@ const IDLE_TEXT = '用你的節奏<br>敲亮炭火';
 const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 
 const BUMP_REASONS = {
-  'no-partner': ['沒有感應到另一支手機', '兩支手機要在差不多同一瞬間輕碰；或是把兩個火環疊在一起，停一秒。', 'bump'],
-  'no-flame': ['兩支手機都還沒有火', '請其中一人先敲擊火環點出火焰，再碰一次。', 'ring'],
+  'no-partner': ['沒有感應到對方', '兩邊都打開傳火計畫，再輕碰一下；或是把兩個火環疊在一起，停一秒。', 'bump'],
+  'no-flame': ['你們都還沒有火', '請其中一人先敲擊火環點出火焰，再碰一次。', 'ring'],
 
   'same-flame': ['你們已經擁有同一簇火', '這把火已經傳過了，試著碰碰下一位旅人吧！', 'flame'],
-  'first-knock': ['再碰一下！', '兩支手機都還沒有火——像敲燧石一樣，6 秒內再碰一次，就能一起擦出火。', 'spark'],
+  'first-knock': ['再碰一下！', '你們都還沒有火——像敲燧石一樣，6 秒內再碰一次，就能一起擦出火。', 'spark'],
   'in-fusion': ['這把火已經融在裡面了', '對方的火已經是你們融合火的素材，換一把不同的火再碰一次吧！', 'fuse']
 };
 
@@ -303,7 +303,7 @@ async function joinRoom(kind = 'open', { auto = false } = {}) {
     enterExperience(data);
     setTimeout(wakeFlame, 650);
     setJoinMessage('');
-    if (!document.body.classList.contains('waking')) showToast(state.mode === 'open' ? '已連線，碰一下身邊的手機就能傳火' : `已進入私人房間 ${state.roomCode}`);
+    if (!document.body.classList.contains('waking')) showToast(state.mode === 'open' ? '已連線，碰一下身邊的手機或平板就能傳火' : `已進入私人房間 ${state.roomCode}`);
     return true;
   } catch (error) {
     setJoinMessage(error.message, true);
@@ -388,7 +388,7 @@ async function pollState() {
     const overlap = state.motionEnabled ? window.firePassOverlap : null;
     const asked = performance.now();
     const data = await api(`/api/state?room=${encodeURIComponent(state.roomCode)}&device=${encodeURIComponent(state.deviceId)}${overlap?.query() || ''}`, { timeout: 8000 });
-    overlap?.timed(performance.now() - asked);
+    overlap?.timed(performance.now() - asked, data.now);
     setOnline(true);
     applyServerState(data.state);
   } catch (error) {
@@ -519,8 +519,8 @@ function scheduleRelayHint() {
     if (state.successAt !== successAt || !state.flame) return;
     if (!elements.transferStatus.classList.contains('success')) return;
     setTransferStatus('idle', '火已在你手中', state.flame?.fusion?.materials
-      ? '碰沒有火的手機就能傳下去；碰一般的火會換掉一個素材；碰另一把融合火就會各自變回原本的火。'
-      : '碰沒有火的手機就能傳下去；碰有火的手機會再融合出新的火。', 'flame');
+      ? '對方沒有火，碰一下就傳過去；有一般的火，會換掉一個素材；也是融合火，就各自變回原本的火。'
+      : '對方沒有火，碰一下就傳過去；有火的話，會再融合出新的火。', 'flame');
   }, SUCCESS_QUIET_MS + 600);
 }
 
@@ -581,8 +581,8 @@ function renderPeople(devices) {
     ? Math.max(0, state.onlineCount - 1)
     : devices.filter((device) => !device.isCurrent).length;
   const statusTitle = elements.transferStatus.querySelector('strong')?.textContent || '';
-  if (otherCount > 0 && elements.transferStatus.classList.contains('idle') && statusTitle === '等待另一支手機') {
-    setTransferStatus('idle', '準備好了', '兩支手機輕碰一下，或把兩個火環疊在一起停一秒，有火的就會傳給沒火的。', 'bump');
+  if (otherCount > 0 && elements.transferStatus.classList.contains('idle') && statusTitle === '等待另一個人') {
+    setTransferStatus('idle', '準備好了', '輕碰一下，或把兩個火環疊在一起停一秒，有火的就會傳給沒火的。', 'bump');
   }
 }
 
@@ -714,7 +714,7 @@ async function finalizeRhythm() {
     });
     if (flameRevision !== state.flameRevision) return;
     state.ignoreEmptyServerUntil = Date.now() + 1800;
-    setTransferStatus('idle', '火焰已準備好', '讓另一支手機加入同一房間，準備進行傳火。', 'flame');
+    setTransferStatus('idle', '火焰已準備好', '對方也打開傳火計畫，碰一下就能傳過去。', 'flame');
   } catch (error) {
     if (flameRevision !== state.flameRevision) return;
     showToast(`火焰已生成，但同步失敗：${error.message}`);
@@ -846,11 +846,11 @@ function setRole(role, { manual = false, quiet = false } = {}) {
     if (role === 'send' && !holding) {
       setTransferStatus('idle', '尚未擁有火焰', '先敲擊火環點出火焰；沒有火時會自動變成接火。', 'ring');
     } else if (role === 'send') {
-      setTransferStatus('idle', '準備傳火', '碰沒有火的手機，火會傳過去；碰有火的手機，兩把火會融合。', 'flame');
+      setTransferStatus('idle', '準備傳火', '對方沒有火，碰一下就傳過去；對方也有火，兩把火會融合。', 'flame');
     } else if (holding && state.roleManual) {
-      setTransferStatus('idle', '只接火、不融合', '碰到有火的手機時，你會直接換成對方的火。', 'hand');
+      setTransferStatus('idle', '只接火、不融合', '碰到也有火的人，你會直接換成對方的火。', 'hand');
     } else {
-      setTransferStatus('idle', '準備接收火焰', '和有火的手機輕碰一下，或把火環疊在一起，就會接到火。', 'hand');
+      setTransferStatus('idle', '準備接收火焰', '和有火的人輕碰一下，或把火環疊在一起，就會接到火。', 'hand');
     }
   }
 
@@ -908,7 +908,7 @@ async function activateMotionFrom(permissionPromise, { announce = false } = {}) 
   } else if (motionNeedsPermission()) {
     // 選過「不允許」之後，iPhone 在這次開啟期間不會再問
     elements.motionStatus.textContent = '沒有取得權限';
-    elements.motionHint.textContent = '把 App 完全關掉再打開，iPhone 問的時候選「允許」；或兩人同時按「模擬碰撞」。';
+    elements.motionHint.textContent = '把 App 完全關掉再打開，跳出詢問時選「允許」；或兩人同時按「模擬碰撞」。';
   }
   return granted;
 }
@@ -920,8 +920,8 @@ function startMotion(announce = true) {
   state.motionEnabled = true;
   elements.motionOrb.classList.add('active');
   elements.motionOrb.closest('.motion-card')?.classList.add('on');
-  elements.motionStatus.textContent = '已啟用，等另一支手機';
-  elements.motionHint.textContent = '用側邊輕碰另一支手機，或把兩個火環疊在一起，停一秒。';
+  elements.motionStatus.textContent = '已啟用，等對方靠近';
+  elements.motionHint.textContent = '用側邊輕碰對方的手機或平板，或把兩個火環疊在一起，停一秒。';
   elements.enableMotionButton.textContent = '關閉';
   elements.enableMotionButton.setAttribute('aria-label', '關閉動作感測');
   if (announce) showToast('動作感測已啟用');
@@ -967,7 +967,7 @@ function disableMotion() {
   elements.motionOrb.style.transform = '';
   elements.motionStatus.textContent = '尚未啟用';
   elements.motionHint.textContent = motionNeedsPermission()
-    ? 'iPhone 需點擊按鈕後允許「動作與方向」權限。'
+    ? '按下按鈕，再允許取用「動作與方向」。'
     : '按下按鈕即可開始偵測碰撞。';
   elements.enableMotionButton.textContent = '啟用動作感測';
   elements.enableMotionButton.removeAttribute('aria-label');
@@ -1076,7 +1076,7 @@ async function triggerBump(strength = 12) {
   elements.motionOrb.classList.add('bump');
   setTimeout(() => elements.motionOrb.classList.remove('bump'), 350);
   navigator.vibrate?.(40);
-  setTransferStatus('searching', '感受到碰撞', '正在配對同一瞬間碰撞的手機…', 'seek');
+  setTransferStatus('searching', '感受到碰撞', '正在找同一瞬間碰到的人…', 'seek');
 
   const bumpId = (state.bumpSeq = (state.bumpSeq || 0) + 1);
   try {
@@ -1088,8 +1088,7 @@ async function triggerBump(strength = 12) {
         deviceId: state.deviceId,
         intent: state.roleManual ? state.role : 'auto',
         strength: clamp(Math.round(strength * 4), 1, 100),
-        touch: state.motionEnabled ? window.firePassOverlap?.strike() || undefined : undefined,
-        trip: window.firePassOverlap?.trip()
+        touch: state.motionEnabled ? window.firePassOverlap?.strike() || undefined : undefined
       })
     });
     // 被新的碰撞取代或在冷卻中：交給最新的那一次處理。
@@ -1114,7 +1113,7 @@ function tellReason(data) {
   window.dispatchEvent(new CustomEvent('firepass:bump', { detail: { reason: data.reason || 'no-partner' } }));
   if (data.reason === 'first-knock') {
     // 第一下：提示再碰一下，並給一點像敲燧石的觸感
-    const who = data.partnerName ? `你和 ${data.partnerName} ` : '兩支手機';
+    const who = data.partnerName ? `你和 ${data.partnerName} ` : '你們';
     setTransferStatus('idle', title, `${who}都還沒有火——像敲燧石一樣，6 秒內再碰一次，就能一起擦出火。`, sign);
     navigator.vibrate?.([12, 30, 12]);
     return;
@@ -1131,7 +1130,7 @@ async function reportOverlap(touch) {
   if (!state.roomCode || !state.deviceId || state.rejoining) return;
   const now = Date.now();
   if (now - state.successAt < 2200) return;
-  if (Math.abs(now - touch.age - state.lastBumpAt) < 350) return; // 同一下已經當成「敲」送出去了
+  if (Math.abs(now - touch.age - state.lastBumpAt) < (touch.knock ? 100 : 350)) return; // 同一下已經當成「敲」送出去了
   try {
     const data = await api('/api/overlap', {
       method: 'POST',
@@ -1396,7 +1395,7 @@ function bindEvents() {
   });
   elements.shareRoomButton.addEventListener('click', async () => {
     const shareData = state.mode === 'open'
-      ? { title: '傳火計畫', text: '打開傳火計畫，跟我碰一下手機就能接火！', url: roomUrl() }
+      ? { title: '傳火計畫', text: '打開傳火計畫，跟我碰一下就能接火！', url: roomUrl() }
       : { title: '傳火計畫', text: `加入我的傳火房間：${state.roomCode}`, url: roomUrl() };
     if (navigator.share) {
       try {

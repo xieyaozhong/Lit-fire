@@ -1,16 +1,22 @@
 'use strict';
 
-// 火環重疊：兩支手機疊在一起、火環對著火環，停一下就傳火，不用敲。
+// 手機和平板怎麼知道自己碰到了對方。
 //
-// 網頁量不到兩支手機的距離，只能從動作感測推：
-//   1. 靠上的那一瞬間，兩支手機會同時輕輕一頓。比敲的輕很多，但是又短又急，和手在移動不一樣；
+// 火環重疊：兩台疊在一起、火環對著火環，停一下就傳火，不用敲。
+// 網頁量不到兩台的距離，只能從動作感測推：
+//   1. 靠上的那一瞬間，兩台會同時輕輕一頓。比敲的輕很多，但是又短又急，和手在移動不一樣；
 //   2. 疊著的時候，兩個螢幕是平行的（朝同一邊，或面對面）；
-//   3. 疊著的時候，兩支手機一起晃，轉動的快慢一模一樣。
-// 這裡抓出「輕輕一頓」，把當下的姿勢和前後的轉動整理成一份報告；
-// 兩支手機是不是真的貼在一起，由伺服器拿兩份報告比對（touch-match.js）。
+//   3. 疊著的時候，兩台一起晃，轉動的快慢一模一樣。
+// 這裡抓出「輕輕一頓」，把當下的姿勢和前後的轉動整理成一份報告。
+//
+// 輕輕一震：敲在一起時，兩台受的力一樣大，可是平板比手機重兩三倍，放在桌上的還有桌子撐著，
+// 只會輕輕一震，到不了「敲」的力道（app.js 的靈敏度）。這種也送出去，讓對方那一下「敲」來對。
+//
+// 是不是真的碰在一起，由伺服器拿兩份報告比對（touch-match.js）。
 (() => {
   const KEEP = 2400; // 留最近幾毫秒的感測
   const AFTER = 800; // 靠上之後再看多久才送出報告
+  const FELT = 110; // 輕輕一震之後等多久才送出：要先知道是不是手指點的
   const STEP = 25; // 轉動的取樣間隔
   const COUNT = 40; // 取幾個（一秒，包含靠上之前一點點）
   const GAP = 1500; // 兩份報告至少隔多久
@@ -28,16 +34,19 @@
     const n = Math.hypot(v[0], v[1], v[2]) || 1;
     return [v[0] / n, v[1] / n, v[2] / n];
   };
+  const round = (v) => Math.round(v * 100) / 100;
 
   /**
-   * 感應器。push() 餵一筆 devicemotion，抓到一次輕輕靠上時回傳報告，否則回傳 null。
-   * flip：iPhone 回報的重力方向和規格相反。
+   * 感應器。push() 餵一筆 devicemotion，抓到一次輕輕靠上（或輕輕一震，knock: true）時回傳報告，否則回傳 null。
+   * flip：iPhone 和 iPad 回報的重力方向和規格相反。heavy：平板比較重，同樣的碰觸只感覺到一半。
    */
-  function createSense({ flip = false } = {}) {
+  function createSense({ flip = false, heavy = false } = {}) {
     const samples = [];
     let gravity = null; // 沒有陀螺儀的手機，自己濾出重力
     let caught = null; // 剛抓到、還在等後續的那一頓
     let sentAt = -1e9;
+    let felt = null; // 剛感覺到的輕輕一震
+    let told = { t: -1e9, j: 0 }; // 上一次送出去的
     let hints = []; // 不太確定的一頓：只跟著輪詢送出時間，等對方的報告來對
     const sense = {};
 
@@ -61,6 +70,7 @@
         // 中間斷過（切到別的 App），前面的不算數
         samples.length = 0;
         caught = null;
+        felt = null;
         gravity = null;
       }
       let g;
@@ -82,6 +92,12 @@
       while (samples.length && t - samples[0].t > KEEP) samples.shift();
 
       look();
+      if (felt && t - felt.t >= FELT) {
+        const it = felt;
+        felt = null;
+        const found = t - it.t < 500 && knocked(it, t); // 太久以前的（感測還沒打開時點的）不算
+        if (found) return found;
+      }
       if (caught && t - caught.t >= AFTER) {
         const it = caught;
         caught = null;
@@ -100,21 +116,46 @@
       if (near.length < 5) return;
       const usual = median(near);
       const still = rms(between(c.t - 700, c.t - 60, 'j')) < 0.06;
-      const base = still ? 0.12 : 0.21;
+      const base = (still ? 0.12 : 0.21) * (heavy ? 0.6 : 1);
       if (c.j < base * 0.6 + usual * 1.9) return;
-      hints = [...hints.filter((it) => c.t - it.t < 1700), { t: c.t, push: pushAt(at) }].slice(-3);
+      const kick = kickAt(at);
+      hints = [...hints.filter((it) => c.t - it.t < 1700), { t: c.t, push: kick.push }].slice(-3);
       if (c.j < base + usual * 2.7) return;
       const loud = base + usual * 2.1;
+      feel(c, kick, loud, usual);
       // 一下接一下的是走路、敲火環、或拿著手機在晃
       if (between(c.t - 1300, c.t - 130, 'j').some((v) => v > loud && v > c.j * 0.45)) return;
       if (bumps(c.t - 2350, c.t - 130, Math.max(loud * 0.6, c.j * 0.3)) > 1) return;
       if (caught && c.t - caught.t < 260) {
         // 同一次靠上的彈跳：以比較重的那一下為準
-        if (c.j > caught.j * 1.5) caught = { t: c.t, j: c.j, loud, push: pushAt(at) };
+        if (c.j > caught.j * 1.5) caught = { t: c.t, j: c.j, loud, ...kick };
         return;
       }
       if (c.t - sentAt < GAP) return;
-      caught = { t: c.t, j: c.j, loud, push: pushAt(at) };
+      caught = { t: c.t, j: c.j, loud, ...kick };
+    }
+
+    /** 清楚的一震，可能是別人敲過來。連敲兩下可以；一下接一下的是走路、或是手指在敲火環。 */
+    function feel(c, kick, loud, usual) {
+      if (c.j < (heavy ? 0.28 : 0.4) || c.j < usual * 4) return;
+      if (felt) {
+        if (c.j > felt.j * 1.4) felt = { t: felt.t < c.t - 80 ? c.t : Math.min(felt.t, c.t), j: c.j, ...kick }; // 還在彈：以重的那一下為準
+        return;
+      }
+      if (c.t - told.t < 380 && c.j < told.j * 1.5) return; // 同一下的餘震；揮過去再碰到的，碰到那下會重得多
+      if (bumps(c.t - 1350, c.t - 130, Math.max(loud * 0.6, c.j * 0.45)) > 1 || bumps(c.t - 2350, c.t - 130, Math.max(loud * 0.6, c.j * 0.2)) > 2) return;
+      felt = { t: c.t, j: c.j, ...kick };
+    }
+
+    /**
+     * 輕輕一震的報告。手指點螢幕也會這樣，手機上不算。
+     * 平板很大一片，手機常常就敲在螢幕上，會被當成手指：只點了單獨一下的，照樣送出去並且註明，讓伺服器從嚴比對。
+     */
+    function knocked(it, now) {
+      told = { t: it.t, j: it.j };
+      const touching = fingers.some((f) => f.down > it.t - 90 && f.down < it.t + 150);
+      if (touching && !(heavy && alone(it.t - 90))) return null;
+      return { knock: true, tap: touching, age: Math.round(now - it.t), jolt: round(it.j), push: round(it.push), lift: round(it.lift), up: facingOf(it.t - 420, it.t - 60).map((v) => Math.round(v * 1000) / 1000) };
     }
 
     /** 這段時間裡有幾下明顯的頓點（相隔 0.2 秒內算同一下）。 */
@@ -130,10 +171,10 @@
     }
 
     /**
-     * 被推了哪一邊：螢幕被碰到的那支往背面退（負），背面被碰到的那支往螢幕那面彈（正）。
-     * 取頓點前後最突出的那一刻，減掉之前的平均。-1～1，越接近兩端越確定。
+     * 被推了哪一邊。push：螢幕被碰到的那支往背面退（負），背面被碰到的那支往螢幕那面彈（正）；
+     * lift：往天上（正）還是往地上（負）。取頓點前後最突出的那一刻，減掉之前的平均。-1～1，越接近兩端越確定。
      */
-    function pushAt(at) {
+    function kickAt(at) {
       const base = [0, 0, 0];
       let n = 0;
       for (let i = at - 2; i >= 0 && i >= at - 7; i -= 1) {
@@ -150,7 +191,10 @@
           best = v;
         }
       }
-      return size ? (best[2] / size) * Math.min(1, size / 0.55) : 0; // 太輕的看不準方向
+      if (!size) return { push: 0, lift: 0 };
+      const sure = Math.min(1, size / (heavy ? 0.35 : 0.55)); // 太輕的看不準方向
+      const { up } = samples[Math.max(0, at - 2)];
+      return { push: (best[2] / size) * sure, lift: ((best[0] * up[0] + best[1] * up[1] + best[2] * up[2]) / size) * sure };
     }
 
     function report(it, now) {
@@ -161,7 +205,7 @@
       const start = facingOf(it.t + 60, it.t + 200);
       if (settled[0] * start[0] + settled[1] * start[1] + settled[2] * start[2] < 0.86) return null; // 靠上之後還在大轉，不是疊著
       sentAt = it.t;
-      return { age: Math.round(now - it.t), jolt: Math.round(it.j * 100) / 100, push: Math.round(it.push * 100) / 100, ...shape(now, settled) };
+      return { age: Math.round(now - it.t), jolt: round(it.j), push: round(it.push), lift: round(it.lift), ...shape(now, settled) };
     }
 
     // 手指點螢幕也會讓手機輕輕一頓。只認「一根手指、很快離開」的點；
@@ -171,10 +215,16 @@
       const near = fingers.filter((f) => f.down > time - 90 && f.down < time + 150);
       return near.length === 1 && near[0].up - near[0].down < 320;
     };
+    const alone = (time) => !fingers.some((f) => f.down > time - 1500 && f.down < time);
     sense.finger = (down, up = Infinity) => {
       const open = up < Infinity && fingers.find((f) => f.up === Infinity);
-      if (open) open.up = up;
-      else fingers = [...fingers.slice(-7), { down, up }];
+      if (open) {
+        open.up = up;
+        return;
+      }
+      // 平板穩穩放在桌上時，手機的角敲在螢幕上可能連一點震動都沒有，但是螢幕知道
+      if (heavy && !felt && alone(down) && down - told.t > 380) felt = { t: down, j: 0, push: 0, lift: 0 };
+      fingers = [...fingers.slice(-7), { down, up }];
     };
 
     /** 姿勢與最近這段時間的轉動（每 25 毫秒一個，最後一個是現在）。 */
@@ -208,7 +258,10 @@
       const at = samples.length - 1;
       if (at < 8) return null;
       const t = samples[at].t;
-      return { up: facingOf(t - 420, t - 60).map((v) => Math.round(v * 1000) / 1000), age: 0, push: Math.round(pushAt(at) * 100) / 100 };
+      const kick = kickAt(at);
+      const { j } = samples[at];
+      // 到了敲的力道，而且是突然的一下，就是真的敲到；慢慢加快的只是在揮（碰到的那一刻會另外送「輕輕一震」）
+      return { up: facingOf(t - 420, t - 60).map((v) => Math.round(v * 1000) / 1000), age: 0, jolt: round(j < 2.5 ? j : Math.max(7, j)), push: round(kick.push), lift: round(kick.lift) };
     };
     /** 剛剛（ms 毫秒內）有沒有被什麼東西靠上來，而且不是手指。 */
     sense.touched = (now, ms) => Boolean(caught && now - caught.t < ms && !tapped(caught.t));
@@ -220,9 +273,8 @@
     return;
   }
 
-  // ---------- 接上手機 ----------
-  const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const sense = createSense({ flip: isIos });
+  // ---------- 接上手機或平板 ----------
+  const sense = createSense({ flip: window.firePassDevice.apple, heavy: window.firePassDevice.tablet });
   const vector = (v) => [Number(v.x) || 0, Number(v.y) || 0, Number(v.z) || 0];
   /** 事件真正發生的時刻；畫面忙的時候處理會晚一點。 */
   const timeOf = (event) => {
@@ -244,7 +296,7 @@
     });
     if (hold.on) watch(performance.now());
     if (!found || hold.on) return null;
-    return { ...found, trip: Math.round(trip()), late: Math.round(performance.now() - t) };
+    return { ...found, ...stamp(t) };
   }
 
   // 手指碰螢幕的時刻：手指敲出來的輕頓不算
@@ -261,9 +313,23 @@
     window.addEventListener(type, (event) => sense.finger(0, timeOf(event)), true);
   }
 
-  // 單程的網路時間：最近幾次輪詢裡最快的那次的一半
-  let trips = [];
-  const trip = () => (trips.length ? Math.min(...trips) / 2 : 60);
+  // 和伺服器對時：兩台要比「是不是同一瞬間」，得先用同一個時鐘。
+  // 每次輪詢都知道伺服器那時是幾點、來回花了多久；時差不會超出來回的一半，所以來回最快的那次最準。
+  let clocks = []; // { at, trip, skew }：伺服器的時間 = performance.now() + skew
+  function timed(ms, serverTime) {
+    const at = performance.now();
+    const trip = ms / 2;
+    const fresh = { at, trip, skew: Number.isFinite(serverTime) ? serverTime - (at - trip) : NaN };
+    // 手機睡著時自己的時鐘會停：和新的對不起來的，都不能用了
+    clocks = [...clocks.filter((it) => at - it.at < 20000 && !(Math.abs(it.skew - fresh.skew) > it.trip + trip + 25)).slice(-15), fresh];
+  }
+  const best = () => clocks.reduce((a, b) => (a && a.trip <= b.trip ? a : b), null);
+  const trip = () => best()?.trip ?? 60;
+  /** 這份報告是什麼時候的事（t 是最後一筆感測的時刻）。還沒對過時的，讓伺服器用收到的時間回推。 */
+  function stamp(t) {
+    const skew = best()?.skew;
+    return { trip: Math.round(trip()), late: Math.max(0, Math.round(performance.now() - t)), ...(Number.isFinite(skew) ? { sent: Math.round(t + skew) } : {}) };
+  }
 
   // ---------- 螢幕被蓋住時，儀式先等著 ----------
   const hold = { on: false, id: '', since: 0, down: false, up: null, moving: 0, timer: 0, release: null };
@@ -298,14 +364,19 @@
   window.firePassOverlap = {
     feed,
     waits,
-    strike: () => sense.strike(),
-    /** 輪詢花了多久（毫秒）。 */
-    timed(ms) { trips = [...trips.slice(-7), ms]; },
-    trip: () => Math.round(trip()),
+    /** 正在敲的這一下（跟著「敲」一起送出）。 */
+    strike() {
+      const it = sense.strike();
+      return it && { ...it, ...stamp(sense.latest().t) };
+    },
+    /** 這次輪詢花了多久（毫秒）、伺服器說現在幾點。 */
+    timed,
     /** 跟著輪詢送出的線索。 */
     query() {
-      const hint = hold.on ? '' : sense.hint(performance.now());
-      return hint ? `&h=${encodeURIComponent(hint)}&p=${Math.round(trip())}` : '';
+      const now = performance.now();
+      const hint = hold.on ? '' : sense.hint(now);
+      const { sent = '' } = stamp(now);
+      return hint ? `&h=${encodeURIComponent(hint)}&p=${Math.round(trip())}&t=${sent}` : '';
     },
     get covered() { return covered(); }
   };

@@ -20,8 +20,6 @@
 
   const frames = window.firePassFrames || { request: window.requestAnimationFrame.bind(window) };
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  // iPhone、iPad 回報的重力方向和規格相反。不能用「有沒有 requestPermission」來分：新版 Chrome 也有
-  const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const fluid = () => window.firePassFluidFire;
   let forced = '';
@@ -143,9 +141,9 @@
   window.addEventListener('devicemotion', (event) => {
     const g = event.accelerationIncludingGravity;
     if (!g || g.x == null || g.y == null) return;
-    const sign = isIos ? -1 : 1;
-    const flat = clamp(Math.hypot(g.x, g.y) / 9.8, 0, 1); // 平放在桌上時不傾
-    const angle = clamp(Math.atan2(g.x * sign, Math.max(0.5, g.y * sign)) * flat, -0.8, 0.8);
+    const sky = window.firePassDevice.sky(g);
+    const flat = clamp(Math.hypot(sky.x, sky.y) / 9.8, 0, 1); // 平放在桌上時不傾
+    const angle = clamp(Math.atan2(sky.x, Math.max(0.5, sky.y)) * flat, -0.8, 0.8);
     lean += (angle - lean) * 0.18;
   }, { passive: true });
 

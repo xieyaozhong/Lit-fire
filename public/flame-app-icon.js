@@ -19,8 +19,7 @@
 
   const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isIos = window.firePassDevice.apple;
   const isAndroid = /android/i.test(navigator.userAgent);
 
   function storageGet(key, fallback) {
@@ -405,7 +404,7 @@
 
   function applyInstructions() {
     if (isIos) {
-      return 'iPhone 不允許網頁更換已安裝 App 的圖示，只能手動：長按舊圖示選「移除 App」，再用 Safari 打開網站 → 分享 → 「加入主畫面」，就會是這個圖示。';
+      return `${window.firePassDevice.tablet ? 'iPad' : 'iPhone'} 不允許網頁更換已安裝 App 的圖示，只能手動：長按舊圖示選「移除 App」，再用 Safari 打開網站 → 分享 → 「加入主畫面」，就會是這個圖示。`;
     }
     if (installable) {
       return '還沒安裝：按「一鍵安裝」，裝好的 App 圖示就是這把火。';

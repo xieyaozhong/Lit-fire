@@ -2,7 +2,7 @@
   "id": "/",
   "name": "傳火計畫",
   "short_name": "傳火",
-  "description": "敲出你的節奏點燃一把火，兩支手機輕碰，火就傳給身邊的人。",
+  "description": "敲出你的節奏點燃一把火，手機或平板輕碰，火就傳給身邊的人。",
   "lang": "zh-Hant",
   "dir": "ltr",
   "start_url": "/?source=pwa&v=1",
